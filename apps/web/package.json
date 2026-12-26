@@ -1,0 +1,36 @@
+{
+  "name": "@narrative/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Narrative Platform web application (React + Vite).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "build:e2e": "vite build --mode e2e",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run tests",
+    "test:e2e": "vite build --mode e2e && playwright test",
+    "clean": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true }); rmSync('playwright-report', { recursive: true, force: true }); rmSync('test-results', { recursive: true, force: true });\""
+  },
+  "dependencies": {
+    "@narrative/contracts": "workspace:*",
+    "@narrative/shared": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@narrative/config": "workspace:*",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

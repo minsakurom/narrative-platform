@@ -1,0 +1,41 @@
+{
+  "name": "@narrative/narrative-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Narrative Platform session runtime: lifecycle orchestration, interaction pipeline, control modes, recovery and event coherence on top of core-runtime, event-system and storage.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "clean": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { recursive: true, force: true });\""
+  },
+  "dependencies": {
+    "@narrative/core-runtime": "workspace:*",
+    "@narrative/domain": "workspace:*",
+    "@narrative/event-system": "workspace:*",
+    "@narrative/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@narrative/config": "workspace:*",
+    "@types/node": "24.19.5",
+    "drizzle-orm": "0.45.4",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

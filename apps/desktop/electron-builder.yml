@@ -1,0 +1,36 @@
+appId: com.narrativeplatform.desktop
+productName: Narrative Platform
+copyright: Copyright © 2026 Narrative Platform
+directories:
+  output: release
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+files:
+  - out/**/*
+  - package.json
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: narrative-platform-${version}-windows-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  category: Utility
+  artifactName: narrative-platform-${version}-linux-${arch}.${ext}
+mac:
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  category: public.app-category.productivity
+  artifactName: narrative-platform-${version}-macos-${arch}.${ext}

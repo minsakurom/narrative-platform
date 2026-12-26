@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+out/
+release/
+build/
+*.tsbuildinfo
+
+# Tooling caches
+.turbo/
+.eslintcache
+.expo/
+.expo-shared/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Environment files (keep examples committed)
+.env
+.env.*
+!.env.example
+!.env.e2e
+
+# Local SQLite runtime databases
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

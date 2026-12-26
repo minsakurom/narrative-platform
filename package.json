@@ -1,0 +1,41 @@
+{
+  "name": "narrative-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Narrative Platform monorepo foundation: backend, web, desktop and mobile applications sharing contracts and configuration.",
+  "license": "UNLICENSED",
+  "packageManager": "pnpm@10.12.1",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10.12.1"
+  },
+  "scripts": {
+    "postinstall": "node apps/desktop/node_modules/electron/install.js",
+    "dev": "pnpm run build:packages && turbo run dev --parallel",
+    "dev:server": "pnpm run build:packages && pnpm --filter @narrative/server dev",
+    "dev:web": "pnpm run build:packages && pnpm --filter @narrative/web dev",
+    "dev:desktop": "pnpm run build:packages && pnpm --filter @narrative/desktop dev",
+    "dev:mobile": "pnpm run build:packages && pnpm --filter @narrative/mobile start",
+    "build": "turbo run build",
+    "build:packages": "turbo run build --filter=./packages/*",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:db": "pnpm --filter @narrative/storage test:db",
+    "test:postgres": "pnpm --filter @narrative/storage test:postgres",
+    "test:api": "pnpm --filter @narrative/server test:api",
+    "test:integration": "turbo run test:integration",
+    "test:e2e": "turbo run build --filter=@narrative/server... --filter=@narrative/web... && pnpm --filter @narrative/web test:e2e",
+    "smoke:server": "node scripts/smoke-server.mjs",
+    "package:desktop:dir": "turbo run build --filter=@narrative/desktop... && pnpm --filter @narrative/desktop exec electron-builder --dir",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "clean": "turbo run clean"
+  },
+  "devDependencies": {
+    "@narrative/config": "workspace:*",
+    "prettier": "3.10.3",
+    "turbo": "2.11.17",
+    "typescript": "6.0.3"
+  }
+}

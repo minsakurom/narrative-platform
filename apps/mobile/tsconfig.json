@@ -1,0 +1,9 @@
+{
+  "extends": ["expo/tsconfig.base", "../../packages/config/tsconfig/strict.json"],
+  "compilerOptions": {
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["index.ts", "App.tsx", "env.d.ts", "src/**/*.ts", "src/**/*.tsx"]
+}
