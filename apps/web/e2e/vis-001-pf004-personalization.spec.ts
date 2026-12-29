@@ -126,32 +126,32 @@ async function readTheme(page: Page) {
 
 const PALETTE_EXPECTATIONS = {
   obsidian: {
-    background: "rgb(17, 18, 16)",
-    hex: "#111210",
-    surfaceHex: "#1c1d19",
-    actionHex: "#c29a68",
-    action: "rgb(194, 154, 104)",
+    background: "rgb(11, 10, 18)",
+    hex: "#0b0a12",
+    surfaceHex: "#141221",
+    actionHex: "#a78bfa",
+    action: "rgb(167, 139, 250)",
   },
   basalt: {
-    background: "rgb(16, 20, 22)",
-    hex: "#101416",
-    surfaceHex: "#1a2023",
-    actionHex: "#c4a878",
-    action: "rgb(196, 168, 120)",
+    background: "rgb(11, 16, 32)",
+    hex: "#0b1020",
+    surfaceHex: "#131a2e",
+    actionHex: "#a5b4fc",
+    action: "rgb(165, 180, 252)",
   },
   umber: {
-    background: "rgb(20, 17, 14)",
-    hex: "#14110e",
-    surfaceHex: "#201c17",
-    actionHex: "#cfa76d",
-    action: "rgb(207, 167, 109)",
+    background: "rgb(19, 13, 21)",
+    hex: "#130d15",
+    surfaceHex: "#1f1622",
+    actionHex: "#d0a8ff",
+    action: "rgb(208, 168, 255)",
   },
   tide: {
-    background: "rgb(14, 20, 21)",
-    hex: "#0e1415",
-    surfaceHex: "#162022",
-    actionHex: "#c9a877",
-    action: "rgb(201, 168, 119)",
+    background: "rgb(9, 17, 22)",
+    hex: "#091116",
+    surfaceHex: "#101e26",
+    actionHex: "#a5c8ff",
+    action: "rgb(165, 200, 255)",
   },
 } as const;
 
@@ -308,9 +308,9 @@ test.describe("PF-004 palette presets", () => {
     await expect(page.locator("h1")).toHaveText("Appearance");
     await expectPalette(page, "obsidian", true);
     const initial = await readTheme(page);
-    expect(initial.background).toBe("rgb(17, 18, 16)");
-    expect(initial.tokenBackground).toBe("#111210");
-    expect(initial.color).toBe("rgb(240, 238, 230)");
+    expect(initial.background).toBe(PALETTE_EXPECTATIONS.obsidian.background);
+    expect(initial.tokenBackground).toBe(PALETTE_EXPECTATIONS.obsidian.hex);
+    expect(initial.color).toBe("rgb(244, 241, 255)");
 
     for (const palette of ["basalt", "umber", "tide"] as const) {
       await page.getByTestId(`palette-${palette}`).click();
@@ -333,13 +333,13 @@ test.describe("PF-004 palette presets", () => {
     const navBackground = await page
       .locator(".global-nav")
       .evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(navBackground).not.toBe("rgb(17, 18, 16)");
+    expect(navBackground).not.toBe(PALETTE_EXPECTATIONS.obsidian.background);
 
     // Restore the default palette and confirm the original tokens are intact.
     await page.goto("/#/settings/appearance");
     await page.getByTestId("palette-obsidian").click();
     await expectPalette(page, "obsidian", true);
-    expect((await readTheme(page)).color).toBe("rgb(240, 238, 230)");
+    expect((await readTheme(page)).color).toBe("rgb(244, 241, 255)");
     await page.reload();
     await expectPalette(page, "obsidian", true);
     const restored = await readTheme(page);

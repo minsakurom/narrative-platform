@@ -1442,6 +1442,14 @@ export function ConversationsSection({
   const [deleting, setDeleting] = useState<ConversationDto | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Keeps a freshly created or restored conversation selected while the list
+  // reloads, and avoids selecting a just-deleted/archived record from the stale
+  // page before the refreshed list arrives.
+  const pendingSelectionRef = useRef<
+    | { readonly kind: "select"; readonly id: string }
+    | { readonly kind: "removed"; readonly id: string }
+    | null
+  >(null);
 
   const charactersLoader = useCallback(
     (signal: AbortSignal) => {
@@ -1515,6 +1523,23 @@ export function ConversationsSection({
   useEffect(() => {
     if (conversationsResource.state.status !== "success") return;
     const items = conversationsResource.state.data.items;
+    const pending = pendingSelectionRef.current;
+    if (pending !== null) {
+      if (pending.kind === "select") {
+        if (!items.some((item) => item.id === pending.id)) return;
+        pendingSelectionRef.current = null;
+        if (selectedConversationId !== pending.id) {
+          setSelectedConversationId(pending.id);
+        }
+        return;
+      }
+      if (items.some((item) => item.id === pending.id)) {
+        // The list still holds the stale page that includes the removed record.
+        if (selectedConversationId !== null) setSelectedConversationId(null);
+        return;
+      }
+      pendingSelectionRef.current = null;
+    }
     if (initialCharacterId !== null) {
       const matching = items.filter((item) => item.characterId === initialCharacterId);
       if (matching.length > 0) {
@@ -1548,6 +1573,7 @@ export function ConversationsSection({
         title: t("Conversation restored"),
         description: restored.title,
       });
+      pendingSelectionRef.current = { kind: "select", id: restored.id };
       setSelectedConversationId(restored.id);
       conversationsResource.reload();
     } catch (error) {
@@ -1570,6 +1596,8 @@ export function ConversationsSection({
         title: t("Conversation deleted"),
         description: removed.title,
       });
+      pendingSelectionRef.current =
+        selectedConversationId === removed.id ? { kind: "removed", id: removed.id } : null;
       if (selectedConversationId === removed.id) {
         setSelectedConversationId(null);
       }
@@ -1774,7 +1802,10 @@ export function ConversationsSection({
                             type="button"
                             className="chat-conversation__select"
                             aria-pressed={selected}
-                            onClick={() => setSelectedConversationId(conversation.id)}
+                            onClick={() => {
+                              pendingSelectionRef.current = null;
+                              setSelectedConversationId(conversation.id);
+                            }}
                           >
                             <span className="chat-conversation__title editorial">
                               {conversation.title}
@@ -1906,6 +1937,7 @@ export function ConversationsSection({
           onCreated={(conversation) => {
             setNewOpen(false);
             setCharacterFilter(initialCharacterId ?? "all");
+            pendingSelectionRef.current = { kind: "select", id: conversation.id };
             setSelectedConversationId(conversation.id);
             conversationsResource.reload();
           }}
@@ -1935,6 +1967,7 @@ export function ConversationsSection({
               description: archived.title,
             });
             if (selectedConversationId === archived.id && !includeArchived) {
+              pendingSelectionRef.current = { kind: "removed", id: archived.id };
               setSelectedConversationId(null);
             }
             setArchiving(null);

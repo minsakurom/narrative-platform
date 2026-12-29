@@ -65,9 +65,9 @@ test.describe("VIS-001 Settings, preferences and live component reference", () =
     await page.goto("/#/settings/appearance");
     await expect(page.getByRole("heading", { name: "Appearance", level: 1 })).toBeVisible();
     await expect(page.getByText("obsidian", { exact: true })).toBeVisible();
-    await expect(page.getByText("#111210", { exact: true })).toBeVisible();
+    await expect(page.getByText("#0B0A12", { exact: true })).toBeVisible();
     await expect(page.getByText("terracotta", { exact: true })).toBeVisible();
-    await expect(page.getByText("#B97870", { exact: true })).toBeVisible();
+    await expect(page.getByText("#FB7185", { exact: true })).toBeVisible();
     await expect(
       page.getByText("Font binaries are not bundled in this build", { exact: false }),
     ).toBeVisible();
@@ -174,8 +174,11 @@ test.describe("VIS-001 Settings, preferences and live component reference", () =
     await expect(app).toHaveAttribute("data-nav", "adaptive");
     await expect(app).toHaveAttribute("data-text-scale", "standard");
     await expect(page.getByTestId("selected-world-id")).toHaveText("none");
+    // Reset returns every preference to its default, including the default
+    // Spanish interface language.
+    await expect(page.locator(".app")).toHaveAttribute("lang", "es");
     await expect(
-      page.getByRole("checkbox", { name: /Restore last environment on launch/ }),
+      page.getByRole("checkbox", { name: /Restaurar el último entorno al iniciar/ }),
     ).not.toBeChecked();
 
     // With restore off, a raw launch opens Home again.

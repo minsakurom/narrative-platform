@@ -21,11 +21,12 @@ test.describe("VIS-001 Home and shell zero state", () => {
     await expect(page.getByTestId("health-version")).toHaveText(/^\d+\.\d+\.\d+$/);
     await expect(page.getByTestId("backend-url")).toHaveText("http://127.0.0.1:3100");
 
-    // Shared shell: global navigation with the five environments and legacy routes.
+    // Shared shell: global navigation with every environment and legacy routes.
     const nav = globalNav(page);
     await expect(nav.getByRole("link")).toHaveText([
       "Home",
       "Studio",
+      "Characters",
       "Observatory",
       "Archive",
       "Settings",

@@ -108,7 +108,7 @@ test.describe("Phase 2.1 Chat Engine, AI Provider Probe and Narrative Memory", (
       await page.goto("/#/settings/ai");
       await expect(page.getByTestId("settings-ai")).toBeVisible();
 
-      await page.getByRole("button", { name: "Add provider" }).click();
+      await page.getByRole("button", { name: "Add provider" }).first().click();
       const dialog = page.getByRole("dialog", { name: "Add AI provider" });
       await expect(dialog).toBeVisible();
       await dialog.locator('input[name="providerName"]').fill("Mock Stream Engine");
@@ -202,7 +202,7 @@ test.describe("Phase 2.1 Chat Engine, AI Provider Probe and Narrative Memory", (
       await expect(archiveDialog).toBeHidden();
 
       await page.getByLabel("Show archived conversations").check();
-      await page.getByRole("button", { name: "Harbor Follow-up" }).click();
+      await page.locator(".chat-conversation__select", { hasText: "Harbor Follow-up" }).click();
       await page.getByRole("button", { name: "Restore", exact: true }).click();
       await expect(page.locator(".chat-panel__controls")).toContainText("active");
 

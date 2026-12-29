@@ -186,7 +186,7 @@ test.describe("PF-004 persisted edit flows across every stored record type", () 
     expect(character.description).toBe("Character description updated through the UI.");
     expect(character.version).toBe(2);
     await expect(
-      page.getByRole("row", { name: new RegExp(seed.characters[0].name) }),
+      page.locator(".character-card", { hasText: seed.characters[0].name }),
     ).toContainText("rested");
 
     // --- Location -----------------------------------------------------------
@@ -352,7 +352,7 @@ test.describe("PF-004 persisted archive flows", () => {
     await page.goto("/#/studio/characters");
     await expect(page.getByTestId("studio-characters")).toBeVisible();
     await expect(
-      page.getByRole("row", { name: new RegExp(seed.characters[0].name) }),
+      page.locator(".character-card", { hasText: seed.characters[0].name }),
     ).toBeVisible();
     await archiveFromRow(page, "character", seed.characters[0].name);
     await expectArchived(
@@ -363,7 +363,7 @@ test.describe("PF-004 persisted archive flows", () => {
       seed.world.id,
       "Character archived",
     );
-    await expect(page.getByRole("row", { name: new RegExp(seed.characters[0].name) })).toHaveCount(
+    await expect(page.locator(".character-card", { hasText: seed.characters[0].name })).toHaveCount(
       0,
     );
 

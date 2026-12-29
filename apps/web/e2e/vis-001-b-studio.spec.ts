@@ -24,6 +24,7 @@ test.describe("VIS-001 Studio creation and shell context", () => {
       "Stories",
       "Characters",
       "Locations",
+      "Conversations",
     ]);
     await expect(page.getByRole("heading", { name: "No universe yet" })).toBeVisible();
     await expect(page.getByRole("button", { name: "New world" })).toBeDisabled();
@@ -102,9 +103,9 @@ test.describe("VIS-001 Studio creation and shell context", () => {
     await characterDialog.getByRole("button", { name: "Create character" }).click();
     await expect(characterDialog).toBeHidden();
     await expect(page.locator(".toast-region")).toContainText("Character created");
-    const characterRow = page.getByRole("row", { name: new RegExp(characterName) });
-    await expect(characterRow).toContainText("weary");
-    await characterRow.click();
+    const characterCard = page.locator(".character-card", { hasText: characterName });
+    await expect(characterCard).toContainText("weary");
+    await characterCard.getByRole("button", { name: "Inspect" }).click();
     await expect(
       page.getByTestId("inspector-panel").getByRole("heading", { name: characterName, level: 2 }),
     ).toBeVisible();
@@ -117,7 +118,7 @@ test.describe("VIS-001 Studio creation and shell context", () => {
     await expect(charactersSection.getByText("No characters match this filter.")).toBeVisible();
     await charactersSection.getByRole("button", { name: "Clear search characters" }).click();
     await expect(
-      charactersSection.getByRole("row", { name: new RegExp(characterName) }),
+      charactersSection.locator(".character-card", { hasText: characterName }),
     ).toBeVisible();
 
     // --- Location -----------------------------------------------------------

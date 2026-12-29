@@ -41,6 +41,7 @@ async function createApp(
   options: {
     readonly filename?: string;
     readonly aiFetch?: typeof fetch;
+    readonly corsOrigins?: readonly string[];
   } = {},
 ): Promise<FastifyInstance> {
   const config: ServerConfig = {
@@ -48,7 +49,7 @@ async function createApp(
     host: "127.0.0.1",
     port: 0,
     logLevel: "silent",
-    corsOrigins: [],
+    corsOrigins: options.corsOrigins ?? [],
     storage: { driver: "sqlite", filename: options.filename ?? ":memory:" },
   };
   const app = await buildApp({
@@ -637,5 +638,78 @@ describe("Phase 2.1 Chat Engine, AI Integration and Narrative Memory", () => {
     expect(ctxAfterRestart.layers.narrativeMemory.retrieved.map((m) => m.conversationId)).toContain(
       kaelPrev.id,
     );
+  });
+
+  it("keeps CORS headers on hijacked SSE streaming replies over real HTTP", async () => {
+    const aiFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/models")) {
+        return new Response(JSON.stringify({ data: [{ id: "model-alpha" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          for (const part of ['{"reply":"Harbor ', 'reply.","canonProposal":null}']) {
+            controller.enqueue(
+              encoder.encode(
+                `data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`,
+              ),
+            );
+          }
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    }) as typeof fetch;
+
+    const origin = "http://127.0.0.1:4173";
+    const app = await createApp({ aiFetch, corsOrigins: [origin] });
+    const seeded = await seedWorldAndCharacter(app, {
+      universe: "Harbor Cosmos",
+      world: "Harbor World",
+      character: "Mara",
+    });
+    const providerRes = await app.inject({
+      method: "POST",
+      url: API_ROUTES.aiProviders,
+      payload: {
+        name: "CORS Stream Provider",
+        providerType: "openai-compatible",
+        baseUrl: "https://mock-ai.local/v1",
+        model: "model-alpha",
+      },
+    });
+    expect(providerRes.statusCode).toBe(201);
+    const conversation = conversationSchema.parse(
+      (
+        await app.inject({
+          method: "POST",
+          url: API_ROUTES.conversations,
+          payload: { worldId: seeded.world.id, characterId: seeded.character.id, title: "CORS" },
+        })
+      ).json(),
+    );
+
+    const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
+    const response = await fetch(`${baseUrl}${conversationReplyStreamRoute(conversation.id)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify({ content: "Hello from the browser origin" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    expect(response.headers.get("x-request-id")).toBeTruthy();
+    const events = parseSseBlocks(await response.text());
+    expect(events[0]?.type).toBe("start");
+    expect(events.at(-1)?.type).toBe("done");
   });
 });

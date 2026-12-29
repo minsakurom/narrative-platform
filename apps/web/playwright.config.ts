@@ -21,6 +21,23 @@ export default defineConfig({
   use: {
     baseURL: "http://127.0.0.1:4173",
     trace: "retain-on-failure",
+    // The product defaults to Spanish; the pre-2.1 Playwright suite asserts
+    // English chrome first and switches language explicitly in PF-004. Seed the
+    // stored language preference to English for the test browser only.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://127.0.0.1:4173",
+          localStorage: [
+            {
+              name: "narrative.vis001.preferences.v1",
+              value: JSON.stringify({ appearance: { language: "en" } }),
+            },
+          ],
+        },
+      ],
+    },
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [

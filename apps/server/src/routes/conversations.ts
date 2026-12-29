@@ -283,7 +283,14 @@ export function registerConversationRoutes(
 
     reply.hijack();
     const raw = reply.raw;
+    // Hijacking bypasses Fastify's send pipeline, so copy headers already set
+    // by hooks (CORS and request id) onto the raw response explicitly.
+    const inheritedHeaders: Record<string, string | number | string[]> = {};
+    for (const [name, value] of Object.entries(reply.getHeaders())) {
+      if (value !== undefined) inheritedHeaders[name] = value;
+    }
     raw.writeHead(200, {
+      ...inheritedHeaders,
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache, no-transform",
       connection: "keep-alive",
