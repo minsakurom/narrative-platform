@@ -11,19 +11,19 @@ The redesign brief references a mandatory visual reference image. **No reference
 
 ## 2. Working functionality (kept and reused)
 
-| Area | Status | Evidence |
-| --- | --- | --- |
-| Versioned REST API | Implemented | Fastify routes under `/api/v1`, shared Zod contracts |
-| SQLite + PostgreSQL persistence | Implemented | Drizzle schemas + versioned migrations, repositories |
-| Universes, worlds, stories, characters, locations | Implemented | CRUD endpoints, optimistic `version`, archive flows |
-| Relationships, immutable events, sessions runtime | Implemented | Domain-validated CRUD, event log, session lifecycle/interaction |
-| Persistent roleplay conversations | Implemented | Conversations, append-only messages, proposals/replies endpoints |
-| AI-assisted replies via env configuration | Implemented | Server-side `NARRATIVE_AI_*` OpenAI-compatible provider; API key never sent to client |
-| Canon proposals with explicit confirmation | Implemented | Pending/confirmed/rejected, transactional confirm with world canon bump |
-| Narrative graph (SVG) | Partial | Static SVG relationship graph already present in Observatory; not pannable/zoomable |
-| Archive library, current versions, event history, sessions | Implemented | Read-only catalog and session recovery console |
-| Preferences (theme palette, density, language, a11y) | Implemented | localStorage, ES/EN i18n with parity tests |
-| Foundation diagnostics (`/overview`, `/system`) | Implemented legacy | Kept addressable for compatibility |
+| Area                                                       | Status             | Evidence                                                                              |
+| ---------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------- |
+| Versioned REST API                                         | Implemented        | Fastify routes under `/api/v1`, shared Zod contracts                                  |
+| SQLite + PostgreSQL persistence                            | Implemented        | Drizzle schemas + versioned migrations, repositories                                  |
+| Universes, worlds, stories, characters, locations          | Implemented        | CRUD endpoints, optimistic `version`, archive flows                                   |
+| Relationships, immutable events, sessions runtime          | Implemented        | Domain-validated CRUD, event log, session lifecycle/interaction                       |
+| Persistent roleplay conversations                          | Implemented        | Conversations, append-only messages, proposals/replies endpoints                      |
+| AI-assisted replies via env configuration                  | Implemented        | Server-side `NARRATIVE_AI_*` OpenAI-compatible provider; API key never sent to client |
+| Canon proposals with explicit confirmation                 | Implemented        | Pending/confirmed/rejected, transactional confirm with world canon bump               |
+| Narrative graph (SVG)                                      | Partial            | Static SVG relationship graph already present in Observatory; not pannable/zoomable   |
+| Archive library, current versions, event history, sessions | Implemented        | Read-only catalog and session recovery console                                        |
+| Preferences (theme palette, density, language, a11y)       | Implemented        | localStorage, ES/EN i18n with parity tests                                            |
+| Foundation diagnostics (`/overview`, `/system`)            | Implemented legacy | Kept addressable for compatibility                                                    |
 
 ## 3. Partial / correction-needed areas
 

@@ -301,6 +301,62 @@ CREATE INDEX IF NOT EXISTS idx_ai_providers_active
   ON ai_providers (is_active, created_at, id);
 `,
   },
+  {
+    version: 6,
+    name: "0006_generations_memories_provider_capabilities",
+    sql: `
+ALTER TABLE ai_providers ADD COLUMN top_p REAL;
+ALTER TABLE ai_providers ADD COLUMN context_window INTEGER;
+ALTER TABLE ai_providers ADD COLUMN capabilities_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE ai_providers ADD COLUMN last_tested_at TEXT;
+ALTER TABLE ai_providers ADD COLUMN last_test_status TEXT;
+ALTER TABLE ai_providers ADD COLUMN last_test_message TEXT;
+ALTER TABLE ai_providers ADD COLUMN last_test_latency_ms INTEGER;
+ALTER TABLE ai_providers ADD COLUMN discovered_models_json TEXT NOT NULL DEFAULT '[]';
+
+CREATE TABLE IF NOT EXISTS ai_generations (
+  id TEXT PRIMARY KEY NOT NULL,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  provider_id TEXT,
+  provider_name TEXT,
+  provider_type TEXT,
+  model TEXT NOT NULL,
+  transport TEXT NOT NULL CHECK (transport IN ('stream', 'non_stream')),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'streaming', 'completed', 'cancelled', 'failed', 'interrupted')),
+  partial_content TEXT NOT NULL DEFAULT '',
+  final_message_id TEXT,
+  error_code TEXT,
+  error_message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  finished_at TEXT,
+  version INTEGER NOT NULL CHECK (version >= 1)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_generations_conversation
+  ON ai_generations (conversation_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS narrative_memories (
+  id TEXT PRIMARY KEY NOT NULL,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  world_id TEXT NOT NULL,
+  character_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('conversation_summary')),
+  content TEXT NOT NULL,
+  keywords_json TEXT NOT NULL DEFAULT '[]',
+  covered_from_sequence INTEGER NOT NULL CHECK (covered_from_sequence >= 1),
+  covered_to_sequence INTEGER NOT NULL CHECK (covered_to_sequence >= covered_from_sequence),
+  message_count INTEGER NOT NULL CHECK (message_count >= 1),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  UNIQUE (conversation_id, kind)
+);
+
+CREATE INDEX IF NOT EXISTS idx_narrative_memories_scope
+  ON narrative_memories (world_id, character_id, kind, updated_at);
+`,
+  },
 ];
 
 interface MigrationRow {

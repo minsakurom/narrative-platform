@@ -357,6 +357,23 @@ export function archiveConversation(
   };
 }
 
+export function restoreConversation(
+  conversation: Conversation,
+  clock: Clock = systemClock,
+): Conversation {
+  if (conversation.status === "active" && conversation.archivedAt === null) {
+    return conversation;
+  }
+  const now = readClock(clock);
+  return {
+    ...conversation,
+    status: "active",
+    archivedAt: null,
+    modifiedAt: now,
+    version: conversation.version + 1,
+  };
+}
+
 export function createMessage(
   input: CreateMessageInput,
   sequence: number,

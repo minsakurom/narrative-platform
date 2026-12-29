@@ -61,10 +61,7 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
 
-async function createProvider(
-  app: FastifyInstance,
-  payload: Record<string, unknown>,
-) {
+async function createProvider(app: FastifyInstance, payload: Record<string, unknown>) {
   const response = await app.inject({
     method: "POST",
     url: API_ROUTES.aiProviders,
@@ -342,9 +339,8 @@ describe("AI provider REST API", () => {
 
   it("reports failed connection tests honestly and sanitizes discovery errors", async () => {
     const secret = "sk-rejected-secret";
-    const fetchMock = vi.fn(
-      async (): Promise<Response> =>
-        jsonResponse({ error: { message: `invalid key ${secret}` } }, 401),
+    const fetchMock = vi.fn(async (): Promise<Response> =>
+      jsonResponse({ error: { message: `invalid key ${secret}` } }, 401),
     );
     const app = await createApp({ aiFetch: fetchMock as unknown as typeof fetch });
 
@@ -479,7 +475,12 @@ describe("AI provider REST API", () => {
     const app = await createApp();
 
     const cases: Array<Record<string, unknown>> = [
-      { name: "Bad base", providerType: "openai-compatible", baseUrl: "ftp://example.test/v1", model: "m" },
+      {
+        name: "Bad base",
+        providerType: "openai-compatible",
+        baseUrl: "ftp://example.test/v1",
+        model: "m",
+      },
       {
         name: "Credentials",
         providerType: "openai-compatible",

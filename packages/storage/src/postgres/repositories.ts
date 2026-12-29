@@ -16,8 +16,10 @@ import {
   MAX_MESSAGE_SEQUENCE,
   assertWorldIsActive,
   assertWorldUniverseReference,
+  createAiGeneration,
   createAiProvider,
   createCanonProposal,
+  createNarrativeMemory,
   createCharacter,
   createConversation,
   createEvent,
@@ -28,8 +30,14 @@ import {
   createStory,
   createUniverse,
   createWorld,
+  finalizeAiGeneration,
+  recordAiProviderModels,
+  recordAiProviderProbe,
   resolveCanonProposal,
+  restoreConversation,
   transitionSession,
+  updateAiGenerationProgress,
+  updateNarrativeMemory,
   updateAiProvider,
   updateCharacter,
   updateConversation,
@@ -46,10 +54,12 @@ import {
   type ResolvedRelationshipEndpoint,
   type World,
 } from "@narrative/domain";
+import type { JsonObject } from "@narrative/domain";
 import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
   resolvePagination,
+  type AiGenerationRepository,
   type AiProviderRepository,
   type CanonProposalRepository,
   type CharacterRepository,
@@ -57,6 +67,7 @@ import {
   type EventRepository,
   type LocationRepository,
   type MessageRepository,
+  type NarrativeMemoryRepository,
   type Paginated,
   type RelationshipRepository,
   type SessionRepository,
@@ -68,6 +79,7 @@ import {
 import { capture, domainError } from "../result.js";
 import { computeRelationshipCanonicalKey } from "../shared/canonical.js";
 import {
+  mapAiGenerationRow,
   mapAiProviderRow,
   mapCanonProposalRow,
   mapCharacterRow,
@@ -75,6 +87,7 @@ import {
   mapEventRow,
   mapLocationRow,
   mapMessageRow,
+  mapNarrativeMemoryRow,
   mapRelationshipRow,
   mapSessionRow,
   mapStoryRow,
@@ -82,6 +95,7 @@ import {
   mapWorldRow,
 } from "../shared/mappers.js";
 import {
+  pgAiGenerationsTable,
   pgAiProvidersTable,
   pgCanonProposalsTable,
   pgCharactersTable,
@@ -89,6 +103,7 @@ import {
   pgEventsTable,
   pgLocationsTable,
   pgMessagesTable,
+  pgNarrativeMemoriesTable,
   pgRelationshipsTable,
   pgSessionsTable,
   pgStoriesTable,
@@ -1639,6 +1654,53 @@ export function createPostgresRepositories(
           return archived;
         }),
       ),
+
+    restore: (id) =>
+      capture("Conversation", () =>
+        runTx(async (tx) => {
+          const current = await requireConversationRow(tx, id);
+          const restored = restoreConversation(current, clock);
+          if (restored === current) {
+            return current;
+          }
+          const changed = await tx
+            .update(pgConversationsTable)
+            .set({
+              status: restored.status,
+              archivedAt: restored.archivedAt,
+              modifiedAt: restored.modifiedAt,
+              version: restored.version,
+            })
+            .where(
+              and(
+                eq(pgConversationsTable.id, id),
+                eq(pgConversationsTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgConversationsTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Conversation ${id} was modified concurrently`);
+          }
+          return restored;
+        }),
+      ),
+
+    remove: (id) =>
+      capture("Conversation", () =>
+        runTx(async (tx) => {
+          const current = await requireConversationRow(tx, id);
+          await tx
+            .delete(pgCanonProposalsTable)
+            .where(eq(pgCanonProposalsTable.conversationId, id));
+          await tx.delete(pgAiGenerationsTable).where(eq(pgAiGenerationsTable.conversationId, id));
+          await tx
+            .delete(pgNarrativeMemoriesTable)
+            .where(eq(pgNarrativeMemoriesTable.conversationId, id));
+          await tx.delete(pgMessagesTable).where(eq(pgMessagesTable.conversationId, id));
+          await tx.delete(pgConversationsTable).where(eq(pgConversationsTable.id, id));
+          return current;
+        }),
+      ),
   };
 
   const messages: MessageRepository = {
@@ -1959,10 +2021,7 @@ export function createPostgresRepositories(
       ),
   };
 
-  async function requireAiProviderRow(
-    executor: PostgresDrizzleLike,
-    id: string,
-  ) {
+  async function requireAiProviderRow(executor: PostgresDrizzleLike, id: string) {
     const [row] = await executor
       .select()
       .from(pgAiProvidersTable)
@@ -1994,6 +2053,14 @@ export function createPostgresRepositories(
             model: entity.model,
             temperature: entity.temperature,
             maxTokens: entity.maxTokens,
+            topP: entity.topP,
+            contextWindow: entity.contextWindow,
+            capabilitiesJson: { ...entity.capabilities } as unknown as JsonObject,
+            lastTestedAt: entity.lastTestedAt,
+            lastTestStatus: entity.lastTestStatus,
+            lastTestMessage: entity.lastTestMessage,
+            lastTestLatencyMs: entity.lastTestLatencyMs,
+            discoveredModelsJson: entity.discoveredModels,
             isActive: entity.isActive,
             createdAt: entity.createdAt,
             updatedAt: entity.updatedAt,
@@ -2024,10 +2091,7 @@ export function createPostgresRepositories(
               .update(pgAiProvidersTable)
               .set({ isActive: false })
               .where(
-                and(
-                  eq(pgAiProvidersTable.isActive, true),
-                  sql`${pgAiProvidersTable.id} <> ${id}`,
-                ),
+                and(eq(pgAiProvidersTable.isActive, true), sql`${pgAiProvidersTable.id} <> ${id}`),
               );
           }
           const changed = await tx
@@ -2040,15 +2104,20 @@ export function createPostgresRepositories(
               model: updated.model,
               temperature: updated.temperature,
               maxTokens: updated.maxTokens,
+              topP: updated.topP,
+              contextWindow: updated.contextWindow,
+              capabilitiesJson: { ...updated.capabilities } as unknown as JsonObject,
+              lastTestedAt: updated.lastTestedAt,
+              lastTestStatus: updated.lastTestStatus,
+              lastTestMessage: updated.lastTestMessage,
+              lastTestLatencyMs: updated.lastTestLatencyMs,
+              discoveredModelsJson: updated.discoveredModels,
               isActive: updated.isActive,
               updatedAt: updated.updatedAt,
               version: updated.version,
             })
             .where(
-              and(
-                eq(pgAiProvidersTable.id, id),
-                eq(pgAiProvidersTable.version, current.version),
-              ),
+              and(eq(pgAiProvidersTable.id, id), eq(pgAiProvidersTable.version, current.version)),
             )
             .returning({ id: pgAiProvidersTable.id });
           if (changed.length === 0) {
@@ -2076,10 +2145,7 @@ export function createPostgresRepositories(
             .update(pgAiProvidersTable)
             .set({ isActive: false })
             .where(
-              and(
-                eq(pgAiProvidersTable.isActive, true),
-                sql`${pgAiProvidersTable.id} <> ${id}`,
-              ),
+              and(eq(pgAiProvidersTable.isActive, true), sql`${pgAiProvidersTable.id} <> ${id}`),
             );
           const updated = {
             ...current,
@@ -2091,10 +2157,7 @@ export function createPostgresRepositories(
             .update(pgAiProvidersTable)
             .set({ isActive: true, updatedAt: updated.updatedAt, version: updated.version })
             .where(
-              and(
-                eq(pgAiProvidersTable.id, id),
-                eq(pgAiProvidersTable.version, current.version),
-              ),
+              and(eq(pgAiProvidersTable.id, id), eq(pgAiProvidersTable.version, current.version)),
             )
             .returning({ id: pgAiProvidersTable.id });
           if (changed.length === 0) {
@@ -2114,6 +2177,417 @@ export function createPostgresRepositories(
           .limit(1);
         return row === undefined ? null : mapAiProviderRow(row);
       }),
+
+    recordProbe: (id, record) =>
+      capture("AiProvider", () =>
+        runTx(async (tx) => {
+          const current = await requireAiProviderRow(tx, id);
+          const updated = recordAiProviderProbe(current, record, clock);
+          const changed = await tx
+            .update(pgAiProvidersTable)
+            .set({
+              capabilitiesJson: { ...updated.capabilities } as unknown as JsonObject,
+              lastTestedAt: updated.lastTestedAt,
+              lastTestStatus: updated.lastTestStatus,
+              lastTestMessage: updated.lastTestMessage,
+              lastTestLatencyMs: updated.lastTestLatencyMs,
+              discoveredModelsJson: updated.discoveredModels,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(eq(pgAiProvidersTable.id, id), eq(pgAiProvidersTable.version, current.version)),
+            )
+            .returning({ id: pgAiProvidersTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    recordModels: (id, models) =>
+      capture("AiProvider", () =>
+        runTx(async (tx) => {
+          const current = await requireAiProviderRow(tx, id);
+          const updated = recordAiProviderModels(current, models, clock);
+          const changed = await tx
+            .update(pgAiProvidersTable)
+            .set({
+              discoveredModelsJson: updated.discoveredModels,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(eq(pgAiProvidersTable.id, id), eq(pgAiProvidersTable.version, current.version)),
+            )
+            .returning({ id: pgAiProvidersTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+  };
+
+  async function requireGenerationRow(executor: PostgresDrizzleLike, id: string) {
+    const [row] = await executor
+      .select()
+      .from(pgAiGenerationsTable)
+      .where(eq(pgAiGenerationsTable.id, id))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `AI generation ${id} was not found`, { id });
+    }
+    return mapAiGenerationRow(row);
+  }
+
+  const generations: AiGenerationRepository = {
+    create: (input) =>
+      capture("Generation", () =>
+        runTx(async (tx) => {
+          const entity = createAiGeneration(input, clock);
+          await requireConversationRow(tx, entity.conversationId);
+          await tx.insert(pgAiGenerationsTable).values({
+            id: entity.id,
+            conversationId: entity.conversationId,
+            providerId: entity.providerId,
+            providerName: entity.providerName,
+            providerType: entity.providerType,
+            model: entity.model,
+            transport: entity.transport,
+            status: entity.status,
+            partialContent: entity.partialContent,
+            finalMessageId: entity.finalMessageId,
+            errorCode: entity.errorCode,
+            errorMessage: entity.errorMessage,
+            createdAt: entity.createdAt,
+            updatedAt: entity.updatedAt,
+            finishedAt: entity.finishedAt,
+            version: entity.version,
+          });
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Generation", () => requireGenerationRow(db, id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) return page;
+      return capture("Generation", () =>
+        runTx(async (tx) => {
+          await requireConversationRow(tx, query.conversationId);
+          const where = eq(pgAiGenerationsTable.conversationId, query.conversationId);
+          const [countRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(pgAiGenerationsTable)
+            .where(where);
+          const rows = await tx
+            .select()
+            .from(pgAiGenerationsTable)
+            .where(where)
+            .orderBy(desc(pgAiGenerationsTable.createdAt), desc(pgAiGenerationsTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset);
+          return paginateResult(
+            rows.map(mapAiGenerationRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    updateProgress: (id, partialContent) =>
+      capture("Generation", () =>
+        runTx(async (tx) => {
+          const current = await requireGenerationRow(tx, id);
+          const updated = updateAiGenerationProgress(current, partialContent, clock);
+          const changed = await tx
+            .update(pgAiGenerationsTable)
+            .set({
+              status: updated.status,
+              partialContent: updated.partialContent,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(
+                eq(pgAiGenerationsTable.id, id),
+                eq(pgAiGenerationsTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgAiGenerationsTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI generation ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    finalize: (id, input) =>
+      capture("Generation", () =>
+        runTx(async (tx) => {
+          const current = await requireGenerationRow(tx, id);
+          const updated = finalizeAiGeneration(current, input, clock);
+          if (updated === current) return current;
+          const changed = await tx
+            .update(pgAiGenerationsTable)
+            .set({
+              status: updated.status,
+              partialContent: updated.partialContent,
+              finalMessageId: updated.finalMessageId,
+              errorCode: updated.errorCode,
+              errorMessage: updated.errorMessage,
+              updatedAt: updated.updatedAt,
+              finishedAt: updated.finishedAt,
+              version: updated.version,
+            })
+            .where(
+              and(eq(pgAiGenerationsTable.id, id), eq(pgAiGenerationsTable.status, current.status)),
+            )
+            .returning({ id: pgAiGenerationsTable.id });
+          if (changed.length === 0) {
+            return requireGenerationRow(tx, id);
+          }
+          return updated;
+        }),
+      ),
+
+    markActiveInterrupted: () =>
+      capture("Generation", () =>
+        runTx(async (tx) => {
+          const now = clock?.now() ?? new Date().toISOString();
+          const changed = await tx
+            .update(pgAiGenerationsTable)
+            .set({
+              status: "interrupted",
+              finishedAt: now,
+              updatedAt: now,
+              errorCode: "AI_STREAM_INTERRUPTED",
+              errorMessage: "The server restarted while this generation was active.",
+              version: sql`${pgAiGenerationsTable.version} + 1`,
+            })
+            .where(sql`${pgAiGenerationsTable.status} IN ('pending', 'streaming')`)
+            .returning({ id: pgAiGenerationsTable.id });
+          return changed.length;
+        }),
+      ),
+  };
+
+  async function requireMemoryRow(executor: PostgresDrizzleLike, id: string) {
+    const [row] = await executor
+      .select()
+      .from(pgNarrativeMemoriesTable)
+      .where(eq(pgNarrativeMemoriesTable.id, id))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Narrative memory ${id} was not found`, { id });
+    }
+    return mapNarrativeMemoryRow(row);
+  }
+
+  async function assertMemoryScope(
+    executor: PostgresDrizzleLike,
+    input: { conversationId: string; worldId: string; characterId: string },
+  ): Promise<void> {
+    const conversation = await requireConversationRow(executor, input.conversationId);
+    if (conversation.worldId !== input.worldId || conversation.characterId !== input.characterId) {
+      throw domainError(
+        "INVALID_REFERENCE",
+        "Narrative memory scope must match its conversation world and character",
+        { conversationId: input.conversationId },
+      );
+    }
+  }
+
+  const memories: NarrativeMemoryRepository = {
+    create: (input) =>
+      capture("Memory", () =>
+        runTx(async (tx) => {
+          const entity = createNarrativeMemory(input, clock);
+          await assertMemoryScope(tx, entity);
+          await tx.insert(pgNarrativeMemoriesTable).values({
+            id: entity.id,
+            conversationId: entity.conversationId,
+            worldId: entity.worldId,
+            characterId: entity.characterId,
+            kind: entity.kind,
+            content: entity.content,
+            keywordsJson: entity.keywords,
+            coveredFromSequence: entity.coveredFromSequence,
+            coveredToSequence: entity.coveredToSequence,
+            messageCount: entity.messageCount,
+            createdAt: entity.createdAt,
+            updatedAt: entity.updatedAt,
+            version: entity.version,
+          });
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Memory", () => requireMemoryRow(db, id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) return page;
+      return capture("Memory", () =>
+        runTx(async (tx) => {
+          const filters: SQL[] = [];
+          if (query.worldId !== undefined) {
+            filters.push(eq(pgNarrativeMemoriesTable.worldId, query.worldId));
+          }
+          if (query.characterId !== undefined) {
+            filters.push(eq(pgNarrativeMemoriesTable.characterId, query.characterId));
+          }
+          if (query.conversationId !== undefined) {
+            filters.push(eq(pgNarrativeMemoriesTable.conversationId, query.conversationId));
+          }
+          if (query.kind !== undefined) {
+            filters.push(eq(pgNarrativeMemoriesTable.kind, query.kind));
+          }
+          const where = combineFilters(filters);
+          const [countRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(pgNarrativeMemoriesTable)
+            .where(where);
+          const rows = await tx
+            .select()
+            .from(pgNarrativeMemoriesTable)
+            .where(where)
+            .orderBy(desc(pgNarrativeMemoriesTable.updatedAt), desc(pgNarrativeMemoriesTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset);
+          return paginateResult(
+            rows.map(mapNarrativeMemoryRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    getByConversation: (conversationId, kind = "conversation_summary") =>
+      capture("Memory", async () => {
+        const [row] = await db
+          .select()
+          .from(pgNarrativeMemoriesTable)
+          .where(
+            and(
+              eq(pgNarrativeMemoriesTable.conversationId, conversationId),
+              eq(pgNarrativeMemoriesTable.kind, kind),
+            ),
+          )
+          .limit(1);
+        return row === undefined ? null : mapNarrativeMemoryRow(row);
+      }),
+
+    update: (id, input) =>
+      capture("Memory", () =>
+        runTx(async (tx) => {
+          const current = await requireMemoryRow(tx, id);
+          const updated = updateNarrativeMemory(current, input, clock);
+          const changed = await tx
+            .update(pgNarrativeMemoriesTable)
+            .set({
+              content: updated.content,
+              keywordsJson: updated.keywords,
+              coveredFromSequence: updated.coveredFromSequence,
+              coveredToSequence: updated.coveredToSequence,
+              messageCount: updated.messageCount,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(
+                eq(pgNarrativeMemoriesTable.id, id),
+                eq(pgNarrativeMemoriesTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgNarrativeMemoriesTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Narrative memory ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    upsertByConversation: (input) =>
+      capture("Memory", () =>
+        runTx(async (tx) => {
+          const kind = input.kind ?? "conversation_summary";
+          const [existingRow] = await tx
+            .select()
+            .from(pgNarrativeMemoriesTable)
+            .where(
+              and(
+                eq(pgNarrativeMemoriesTable.conversationId, input.conversationId),
+                eq(pgNarrativeMemoriesTable.kind, kind),
+              ),
+            )
+            .limit(1);
+          if (existingRow !== undefined) {
+            const current = mapNarrativeMemoryRow(existingRow);
+            const updated = updateNarrativeMemory(
+              current,
+              {
+                content: input.content,
+                keywords: input.keywords,
+                coveredFromSequence: input.coveredFromSequence,
+                coveredToSequence: input.coveredToSequence,
+                messageCount: input.messageCount,
+              },
+              clock,
+            );
+            const changed = await tx
+              .update(pgNarrativeMemoriesTable)
+              .set({
+                content: updated.content,
+                keywordsJson: updated.keywords,
+                coveredFromSequence: updated.coveredFromSequence,
+                coveredToSequence: updated.coveredToSequence,
+                messageCount: updated.messageCount,
+                updatedAt: updated.updatedAt,
+                version: updated.version,
+              })
+              .where(
+                and(
+                  eq(pgNarrativeMemoriesTable.id, current.id),
+                  eq(pgNarrativeMemoriesTable.version, current.version),
+                ),
+              )
+              .returning({ id: pgNarrativeMemoriesTable.id });
+            if (changed.length === 0) {
+              throw domainError(
+                "CONFLICT",
+                `Narrative memory ${current.id} was modified concurrently`,
+              );
+            }
+            return updated;
+          }
+          const entity = createNarrativeMemory(input, clock);
+          await assertMemoryScope(tx, entity);
+          await tx.insert(pgNarrativeMemoriesTable).values({
+            id: entity.id,
+            conversationId: entity.conversationId,
+            worldId: entity.worldId,
+            characterId: entity.characterId,
+            kind: entity.kind,
+            content: entity.content,
+            keywordsJson: entity.keywords,
+            coveredFromSequence: entity.coveredFromSequence,
+            coveredToSequence: entity.coveredToSequence,
+            messageCount: entity.messageCount,
+            createdAt: entity.createdAt,
+            updatedAt: entity.updatedAt,
+            version: entity.version,
+          });
+          return entity;
+        }),
+      ),
   };
 
   return {
@@ -2129,5 +2603,7 @@ export function createPostgresRepositories(
     messages,
     canonProposals,
     aiProviders,
+    generations,
+    memories,
   };
 }

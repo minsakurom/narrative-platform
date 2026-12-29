@@ -1,6 +1,13 @@
 import type {
+  AiGeneration,
   AiProvider,
+  AiProviderProbeRecord,
+  CreateAiGenerationInput,
   CreateAiProviderInput,
+  CreateNarrativeMemoryInput,
+  FinalizeAiGenerationInput,
+  NarrativeMemory,
+  UpdateNarrativeMemoryInput,
   UpdateAiProviderInput,
   CanonChange,
   CanonProposal,
@@ -99,6 +106,17 @@ export interface EventListQuery extends PageQuery {
   readonly eventType?: string;
 }
 
+export interface AiGenerationListQuery extends PageQuery {
+  readonly conversationId: string;
+}
+
+export interface NarrativeMemoryListQuery extends PageQuery {
+  readonly worldId?: string;
+  readonly characterId?: string;
+  readonly conversationId?: string;
+  readonly kind?: "conversation_summary";
+}
+
 export interface ConversationListQuery extends PageQuery {
   readonly worldId?: string;
   readonly characterId?: string;
@@ -194,6 +212,9 @@ export interface ConversationRepository {
   list(query: ConversationListQuery): Promise<Result<Paginated<Conversation>>>;
   update(id: string, input: UpdateConversationInput): Promise<Result<Conversation>>;
   archive(id: string): Promise<Result<Conversation>>;
+  restore(id: string): Promise<Result<Conversation>>;
+  /** Deletes the conversation and all of its child records atomically. */
+  remove(id: string): Promise<Result<Conversation>>;
 }
 
 /**
@@ -226,6 +247,34 @@ export interface AiProviderRepository {
   delete(id: string): Promise<Result<AiProvider>>;
   setActive(id: string): Promise<Result<AiProvider>>;
   getActive(): Promise<Result<AiProvider | null>>;
+  /** Persists the latest connection/capability probe result. */
+  recordProbe(id: string, record: AiProviderProbeRecord): Promise<Result<AiProvider>>;
+  /** Persists the latest discovered model identifiers. */
+  recordModels(id: string, models: readonly string[]): Promise<Result<AiProvider>>;
+}
+
+export interface AiGenerationRepository {
+  create(input: CreateAiGenerationInput): Promise<Result<AiGeneration>>;
+  getById(id: string): Promise<Result<AiGeneration>>;
+  list(query: AiGenerationListQuery): Promise<Result<Paginated<AiGeneration>>>;
+  /** Marks an active generation as streaming and persists received partial text. */
+  updateProgress(id: string, partialContent: string): Promise<Result<AiGeneration>>;
+  /** Finalizes only if still active; returns the current row when another actor won the race. */
+  finalize(id: string, input: FinalizeAiGenerationInput): Promise<Result<AiGeneration>>;
+  /** Marks every pending/streaming generation as interrupted, e.g. after a process restart. */
+  markActiveInterrupted(): Promise<Result<number>>;
+}
+
+export interface NarrativeMemoryRepository {
+  create(input: CreateNarrativeMemoryInput): Promise<Result<NarrativeMemory>>;
+  getById(id: string): Promise<Result<NarrativeMemory>>;
+  list(query: NarrativeMemoryListQuery): Promise<Result<Paginated<NarrativeMemory>>>;
+  getByConversation(
+    conversationId: string,
+    kind?: "conversation_summary",
+  ): Promise<Result<NarrativeMemory | null>>;
+  update(id: string, input: UpdateNarrativeMemoryInput): Promise<Result<NarrativeMemory>>;
+  upsertByConversation(input: CreateNarrativeMemoryInput): Promise<Result<NarrativeMemory>>;
 }
 
 export interface StorageRepositories {
@@ -241,6 +290,8 @@ export interface StorageRepositories {
   readonly messages: MessageRepository;
   readonly canonProposals: CanonProposalRepository;
   readonly aiProviders: AiProviderRepository;
+  readonly generations: AiGenerationRepository;
+  readonly memories: NarrativeMemoryRepository;
 }
 
 export interface AppliedMigration {

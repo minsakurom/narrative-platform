@@ -371,6 +371,14 @@ export const aiProvidersTable = sqliteTable(
     model: text("model").notNull(),
     temperature: real("temperature").notNull().default(0.7),
     maxTokens: integer("max_tokens"),
+    topP: real("top_p"),
+    contextWindow: integer("context_window"),
+    capabilitiesJson: text("capabilities_json").notNull().default("{}"),
+    lastTestedAt: text("last_tested_at"),
+    lastTestStatus: text("last_test_status"),
+    lastTestMessage: text("last_test_message"),
+    lastTestLatencyMs: integer("last_test_latency_ms"),
+    discoveredModelsJson: text("discovered_models_json").notNull().default("[]"),
     isActive: integer("is_active").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
@@ -383,6 +391,75 @@ export const aiProvidersTable = sqliteTable(
     ),
     check("chk_ai_providers_version", sql`${table.version} >= 1`),
     index("idx_ai_providers_active").on(table.isActive, table.createdAt, table.id),
+  ],
+);
+
+export const aiGenerationsTable = sqliteTable(
+  "ai_generations",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversationsTable.id, { onDelete: "cascade" }),
+    providerId: text("provider_id"),
+    providerName: text("provider_name"),
+    providerType: text("provider_type"),
+    model: text("model").notNull(),
+    transport: text("transport").notNull(),
+    status: text("status").notNull(),
+    partialContent: text("partial_content").notNull().default(""),
+    finalMessageId: text("final_message_id"),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    finishedAt: text("finished_at"),
+    version: integer("version").notNull(),
+  },
+  (table) => [
+    check(
+      "chk_ai_generations_status",
+      sql`${table.status} IN ('pending', 'streaming', 'completed', 'cancelled', 'failed', 'interrupted')`,
+    ),
+    check("chk_ai_generations_transport", sql`${table.transport} IN ('stream', 'non_stream')`),
+    check("chk_ai_generations_version", sql`${table.version} >= 1`),
+    index("idx_ai_generations_conversation").on(table.conversationId, table.createdAt, table.id),
+  ],
+);
+
+export const narrativeMemoriesTable = sqliteTable(
+  "narrative_memories",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversationsTable.id, { onDelete: "cascade" }),
+    worldId: text("world_id").notNull(),
+    characterId: text("character_id").notNull(),
+    kind: text("kind").notNull(),
+    content: text("content").notNull(),
+    keywordsJson: text("keywords_json").notNull().default("[]"),
+    coveredFromSequence: integer("covered_from_sequence").notNull(),
+    coveredToSequence: integer("covered_to_sequence").notNull(),
+    messageCount: integer("message_count").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    version: integer("version").notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_narrative_memories_conversation_kind").on(table.conversationId, table.kind),
+    check("chk_narrative_memories_kind", sql`${table.kind} IN ('conversation_summary')`),
+    check(
+      "chk_narrative_memories_range",
+      sql`${table.coveredFromSequence} >= 1 AND ${table.coveredToSequence} >= ${table.coveredFromSequence} AND ${table.messageCount} >= 1`,
+    ),
+    check("chk_narrative_memories_version", sql`${table.version} >= 1`),
+    index("idx_narrative_memories_scope").on(
+      table.worldId,
+      table.characterId,
+      table.kind,
+      table.updatedAt,
+    ),
   ],
 );
 
@@ -400,4 +477,6 @@ export const sqliteSchema = {
   messages: messagesTable,
   canonProposals: canonProposalsTable,
   aiProviders: aiProvidersTable,
+  aiGenerations: aiGenerationsTable,
+  narrativeMemories: narrativeMemoriesTable,
 };

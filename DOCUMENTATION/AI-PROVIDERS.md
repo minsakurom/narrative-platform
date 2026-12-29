@@ -11,26 +11,28 @@ generate an AI reply return a sanitized `503 SERVICE_UNAVAILABLE` error with
 
 ## Provider types and defaults
 
-| `providerType` | Meaning | Default `baseUrl` |
-| --- | --- | --- |
-| `openai` | Official OpenAI API | `https://api.openai.com/v1` |
+| `providerType`      | Meaning                                                                     | Default `baseUrl`           |
+| ------------------- | --------------------------------------------------------------------------- | --------------------------- |
+| `openai`            | Official OpenAI API                                                         | `https://api.openai.com/v1` |
 | `openai-compatible` | Any server implementing OpenAI-compatible `/models` and `/chat/completions` | `https://api.openai.com/v1` |
-| `ollama` | Local Ollama through its OpenAI-compatible `/v1` endpoints only | `http://127.0.0.1:11434/v1` |
+| `ollama`            | Local Ollama through its OpenAI-compatible `/v1` endpoints only             | `http://127.0.0.1:11434/v1` |
 
 Ollama is supported **only** through its OpenAI-compatible `/v1` API (`/v1/models` and
 `/v1/chat/completions`). The native Ollama `/api/*` endpoints are not used.
 
 ## Configuration fields and validation
 
-| Field | Required | Rules |
-| --- | --- | --- |
-| `name` | Yes | 1-120 characters after trimming |
-| `providerType` | Yes | `openai`, `openai-compatible` or `ollama` |
-| `baseUrl` | No on create | Defaults by type (see above). Must be an `http(s)` URL without embedded credentials, query string or fragment; trailing slashes are stripped. Changing `providerType` without providing `baseUrl` resets it to the new type's default. |
-| `apiKey` | No | Optional on create; nullable. Trimmed; an empty string is normalized to `null`. Maximum 4096 characters. Never returned by the API. |
-| `model` | Yes | 1-200 characters after trimming |
-| `temperature` | No | Number from 0 to 2; default `0.7` |
-| `maxTokens` | No | Integer from 64 to 32768, or `null` for no explicit limit; default `null` |
+| Field           | Required     | Rules                                                                                                                                                                                                                                  |
+| --------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`          | Yes          | 1-120 characters after trimming                                                                                                                                                                                                        |
+| `providerType`  | Yes          | `openai`, `openai-compatible` or `ollama`                                                                                                                                                                                              |
+| `baseUrl`       | No on create | Defaults by type (see above). Must be an `http(s)` URL without embedded credentials, query string or fragment; trailing slashes are stripped. Changing `providerType` without providing `baseUrl` resets it to the new type's default. |
+| `apiKey`        | No           | Optional on create; nullable. Trimmed; an empty string is normalized to `null`. Maximum 4096 characters. Never returned by the API.                                                                                                    |
+| `model`         | Yes          | 1-200 characters after trimming                                                                                                                                                                                                        |
+| `temperature`   | No           | Number from 0 to 2; default `0.7`                                                                                                                                                                                                      |
+| `topP`          | No           | Number from 0 to 1, or `null` for provider default; omitted when unsupported                                                                                                                                                           |
+| `maxTokens`     | No           | Integer from 64 to 32768, or `null` for no explicit limit; default `null`                                                                                                                                                              |
+| `contextWindow` | No           | Integer from 256 to 10000000, or `null` to use default context budget (`8192`)                                                                                                                                                         |
 
 Updates accept a partial set of fields plus the required `expectedVersion` for optimistic
 concurrency. Omitting `apiKey` keeps the stored key; sending `apiKey: null` clears it. Other
@@ -38,8 +40,7 @@ fields not sent are preserved. A stale `expectedVersion` returns `409 CONFLICT`.
 
 ## Storage
 
-Stored providers live in the `ai_providers` table (migration `0005_ai_providers`) in both
-SQLite and PostgreSQL. Migration runs automatically when the server opens storage.
+Stored providers live in the `ai_providers` table (`0005_ai_providers`, extended in `0006_chat_memory_and_generations` with `top_p`, `context_window`, `capabilities_json`, `last_tested_at`, `last_test_status`, `last_test_message`, `last_test_latency_ms` and `discovered_models_json`) in both SQLite and PostgreSQL. Migrations run automatically when the server opens storage.
 
 The API key is stored in that table as a server-side secret. The application does not encrypt
 it at rest; protect database files, backups and database access accordingly. It is excluded
@@ -49,20 +50,22 @@ from all API DTOs, logs, error details and the Archive export.
 
 All routes are under `/api/v1/ai/providers` and return JSON.
 
-| Method | Route | Purpose | Success |
-| --- | --- | --- | --- |
-| `GET` | `/ai/providers` | List stored providers and the active id | `200 { items, activeProviderId }` |
-| `POST` | `/ai/providers` | Create a provider | `201 AiProviderDto` |
-| `GET` | `/ai/providers/:id` | Read one provider | `200 AiProviderDto` |
-| `PATCH` | `/ai/providers/:id` | Update fields with `expectedVersion` | `200 AiProviderDto` |
-| `DELETE` | `/ai/providers/:id` | Delete a provider and its key | `200 AiProviderDto` (deleted record, redacted) |
-| `POST` | `/ai/providers/:id/activate` | Make this provider the sole active one | `200 AiProviderDto` |
-| `POST` | `/ai/providers/:id/test` | Test connectivity using saved config | `200 { ok, models, message, latencyMs }` |
-| `GET` | `/ai/providers/:id/models` | Discover available models | `200 { models }` or `503` sanitized error |
+| Method   | Route                        | Purpose                                                                                                                            | Success                                                 |
+| -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `GET`    | `/ai/providers`              | List stored providers and the active id                                                                                            | `200 { items, activeProviderId }`                       |
+| `POST`   | `/ai/providers`              | Create a provider                                                                                                                  | `201 AiProviderDto`                                     |
+| `GET`    | `/ai/providers/:id`          | Read one provider                                                                                                                  | `200 AiProviderDto`                                     |
+| `PATCH`  | `/ai/providers/:id`          | Update fields with `expectedVersion`                                                                                               | `200 AiProviderDto`                                     |
+| `DELETE` | `/ai/providers/:id`          | Delete a provider and its key                                                                                                      | `200 AiProviderDto` (deleted record, redacted)          |
+| `POST`   | `/ai/providers/:id/activate` | Make this provider the sole active one                                                                                             | `200 AiProviderDto`                                     |
+| `POST`   | `/ai/providers/:id/test`     | Test `/models` and optionally probe streaming/chat (`{ probeCapabilities?: boolean }`); persists last test result and capabilities | `200 { ok, models, message, latencyMs, capabilities? }` |
+| `GET`    | `/ai/providers/:id/models`   | Discover available models and persist `discoveredModels`                                                                           | `200 { models }` or `503` sanitized error               |
 
-`AiProviderDto` fields: `id`, `name`, `providerType`, `baseUrl`, `hasApiKey`, `model`,
-`temperature`, `maxTokens`, `isActive`, `createdAt`, `updatedAt`, `version`. There is no
-`apiKey` field in any response.
+`AiProviderDto` base fields: `id`, `name`, `providerType`, `baseUrl`, `hasApiKey`, `model`,
+`temperature`, `maxTokens`, `isActive`, `createdAt`, `updatedAt`, `version`. Phase 2.1 adds optional
+persisted fields when non-default/present: `topP`, `contextWindow`, `capabilities`, `lastTestedAt`,
+`lastTestStatus`, `lastTestMessage`, `lastTestLatencyMs`, `discoveredModels`. There is no `apiKey`
+field in any response.
 
 ### Activation semantics
 
@@ -91,84 +94,60 @@ deleting it makes the environment fallback apply again if configured.
 `GET /api/v1/ai/status` has two shapes:
 
 - Environment fallback: exactly `{ "configured": true, "provider": "openai-compatible",
-  "model": "<model>" }` (or `{ "configured": false, "provider": null, "model": null }`).
+"model": "<model>" }` (or `{ "configured": false, "provider": null, "model": null }`).
 - Stored provider: `configured: true`, `provider` (`"openai-compatible"` or `"ollama"`),
   `model`, plus optional `providerId`, `providerName`, `providerType` and
   `source: "stored"` (environment fallback may also report `source: "environment"`).
 
 No shape includes the API key.
 
-## Reply generation
+## Reply generation and streaming
 
-`POST /api/v1/conversations/:id/replies` builds a prompt from the stored conversation,
-world, universe, character, story (if any) and messages, then sends a non-streaming
-`POST {baseUrl}/chat/completions` request with:
+- `POST /api/v1/conversations/:id/replies`: builds the layered narrative prompt (`layers A-H`) and
+  requests a non-streaming completion.
+- `POST /api/v1/conversations/:id/replies/stream`: opens a `text/event-stream` SSE response, sends
+  `stream: true` when `capabilities.streaming` is enabled (and falls back cleanly to non-streaming
+  JSON without fabricating deltas when upstream returns JSON or rejects `stream: true` with HTTP
+  `400`/`422`), and honors `AbortSignal` cancellation.
 
-- `Authorization: Bearer <apiKey>` only when a key is stored/present (Ollama and local
-  compatible servers can run without a key),
-- `model`, `temperature`, optional `max_tokens` when `maxTokens` is not `null`,
-- a system prompt requiring a JSON reply payload with optional canon proposals.
+Outbound `/chat/completions` payloads only include `temperature`, `top_p` and `max_tokens` when
+the corresponding capability flag is enabled and the parameter is configured. Proposals remain
+pending until confirmed explicitly; no canon record changes from an AI reply alone.
 
-The response is tolerantly parsed for JSON, then validated. Proposals remain pending until
-the user explicitly confirms them; no canon record changes from an AI reply alone.
+## Model discovery, connection tests and capability probing
 
-## Model discovery and connection tests
+`GET .../:models` and `POST .../:test` use the **currently saved** provider record and its stored key.
 
-Both `GET .../:models` and `POST .../:test` query `GET {baseUrl}/models` using the
-**currently saved** provider record and its stored key. Unsaved changes in the edit dialog
-are not used.
-
-- `GET .../:models`: returns sorted, de-duplicated model ids. Empty list returns
-  `{ "models": [] }`. Upstream HTTP errors, unreachable hosts, timeouts and unreadable
-  payloads return `503 SERVICE_UNAVAILABLE` with sanitized messages; upstream bodies are not
-  forwarded. Discovery timeout is 15 seconds.
-- `POST .../:test`: always returns `200` with `{ ok, models, message, latencyMs }`.
-  `ok` is `true` when `/models` succeeds (including an empty list) and `false` on failure
-  with `models: []` and a sanitized message. Reply generation timeout is 45 seconds.
+- `GET .../:models`: queries `/models` (15s timeout), persists non-empty results in
+  `discoveredModels` on the provider record, and returns `{ models }`.
+- `POST .../:test`: validates `/models` and persists `lastTestedAt`, `lastTestStatus`,
+  `lastTestMessage`, `lastTestLatencyMs` and discovered models. When `{ "probeCapabilities": true }`
+  is sent, it also sends a minimal probe to `/chat/completions` with `stream: true` to determine
+  whether real SSE chunks are supported (`capabilities.streaming`).
 
 ## Settings UI
 
-`Configuración > Espacio de trabajo > Proveedores de IA` (`#/settings/ai`) provides:
-
-- Current AI status card showing active source (stored provider or environment fallback),
-  provider/type and model, or an honest "not configured" state.
-- Provider registry list with type, base URL, model, temperature, max tokens, key status
-  (`Stored on server` / `Not required`), active badge, version and per-card actions:
-  activate, test connection, edit, delete.
-- Add/edit dialog with provider type, base URL (defaults per type, changed when type changes
-  and URL is still empty or a default), optional write-only API key, remove stored key
-  toggle, manual model, temperature, optional max tokens, and model discovery from the saved
-  provider. Discovered models can be selected to fill the model field; the input remains
-  editable for manual entry.
-- Delete confirmation explaining that deleting an active provider removes AI until another
-  provider is activated or the environment fallback applies.
-- Client-side validation mirrors server rules (name, http(s) URL without credentials/query/
-  fragment, model required, temperature 0-2, max tokens 64-32768 or blank).
-- All actions show loading states and surface server errors inline/toasts.
-
-Discovery/test controls in the edit dialog are disabled until the provider has been saved at
-least once.
+`Configuración > Espacio de trabajo > Proveedores de IA` (`#/settings/ai`) displays active status,
+configured providers, persisted capability badges, last test status, discovered models, `temperature`,
+`topP`, `maxTokens` and `contextWindow` inputs (disabling parameters reported unsupported by probing),
+and a **Sondear streaming y chat** action.
 
 ## Security properties
 
-- API keys are write-only from the client's perspective: no DTO, list, read, update or
-  delete response contains the key; responses expose only `hasApiKey`.
-- Upstream provider response bodies and status details are not forwarded to clients; errors
-  carry a sanitized message and (for reply/upstream failures) a status code where relevant.
-- Fastify logger redacts `req.headers.authorization` and `req.headers.cookie`. Application
-  code does not log provider keys.
-- Archive exports include stored record data (`metadata`, descriptions, etc.) but not the
-  `ai_providers` table or any provider keys.
+- API keys are write-only from the client's perspective: no DTO, list, read, update, stream event,
+  narrative context inspection or generation record exposes the key.
+- Upstream response bodies are not forwarded to clients; errors carry sanitized messages and codes.
+- Fastify logger redacts `req.headers.authorization` and `req.headers.cookie`.
+- Archive exports exclude stored provider tables and keys.
 - Base URLs reject embedded credentials, query strings and fragments.
 
 ## Limitations (honest)
 
-- No streaming replies; `/chat/completions` is non-streaming.
-- No automatic background health checks or periodic model refresh; discovery/test are explicit
-  user actions.
-- API keys are not encrypted at rest by the application (see Storage).
-- Tests use mocked provider HTTP transports and do not contact real OpenAI or a real Ollama
-  server. Real provider connectivity depends on your network and credentials; use the
-  connection test in Settings to verify.
-- PostgreSQL adapter paths are covered by embedded PGlite tests and schema parity; a real
-  PostgreSQL server was not available for runtime verification in this environment.
+- Providers labeled `openai-compatible` do not guarantee universal compatibility; real support for
+  SSE streaming or parameters (`top_p`, `temperature`, `max_tokens`) depends on the upstream server
+  and should be checked via **Probe streaming & chat**.
+- Ollama is supported exclusively via its `/v1` OpenAI-compatible endpoints, not native `/api/*`.
+- Discovery and tests run on explicit user action (no periodic background polling).
+- API keys are stored unencrypted in SQLite/PostgreSQL; filesystem and DB access controls protect them.
+- Automated tests run against deterministic local/mocked HTTP fetch transports and SQLite/PGlite,
+  not external OpenAI or Ollama servers.

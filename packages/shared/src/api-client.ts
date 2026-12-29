@@ -1,10 +1,12 @@
 import {
   API_ROUTES,
+  aiGenerationListResponseSchema,
   aiProviderListResponseSchema,
   aiProviderModelsResponseSchema,
   aiProviderSchema,
   aiProviderTestResponseSchema,
   aiStatusResponseSchema,
+  cancelGenerationResponseSchema,
   createAiProviderRequestSchema,
   updateAiProviderRequestSchema,
   apiErrorResponseSchema,
@@ -14,11 +16,19 @@ import {
   characterListResponseSchema,
   characterSchema,
   clientConfigSchema,
+  conversationCancelGenerationRoute,
+  conversationContextRoute,
+  conversationGenerationsRoute,
   conversationListResponseSchema,
   conversationMessagesRoute,
   conversationProposalsRoute,
   conversationReplyRoute,
+  conversationReplyStreamRoute,
+  conversationRestoreRoute,
   conversationSchema,
+  narrativeContextSchema,
+  replyStreamEventSchema,
+  replyStreamRequestSchema,
   createCharacterRequestSchema,
   createConversationRequestSchema,
   createEventRequestSchema,
@@ -64,12 +74,15 @@ import {
   updateWorldRequestSchema,
   worldListResponseSchema,
   worldSchema,
+  type AiGenerationListResponse,
   type AiProviderDto,
   type AiProviderListResponse,
   type AiProviderModelsResponse,
   type AiProviderTestResponse,
   type AiStatusResponse,
   type ApiErrorResponse,
+  type CancelGenerationResponse,
+  type NarrativeContextDto,
   type CanonProposalDecisionResponse,
   type CanonProposalDto,
   type CanonProposalListResponse,
@@ -102,6 +115,8 @@ import {
   type RelationshipDto,
   type RelationshipListResponse,
   type ReplyResponse,
+  type ReplyStreamEvent,
+  type ReplyStreamRequest,
   type ResolveCanonProposalRequest,
   type SessionDto,
   type SessionLifecycleActionDto,
@@ -133,6 +148,16 @@ import { joinApiUrl, normalizeBaseUrl } from "./url.js";
 
 export interface RequestOptions {
   readonly signal?: AbortSignal;
+}
+
+export interface ReplyStreamHandlers {
+  readonly onStart?: (event: Extract<ReplyStreamEvent, { type: "start" }>) => Promise<void> | void;
+  readonly onDelta?: (event: Extract<ReplyStreamEvent, { type: "delta" }>) => Promise<void> | void;
+  readonly onDone?: (event: Extract<ReplyStreamEvent, { type: "done" }>) => Promise<void> | void;
+  readonly onCancelled?: (
+    event: Extract<ReplyStreamEvent, { type: "cancelled" }>,
+  ) => Promise<void> | void;
+  readonly onError?: (event: Extract<ReplyStreamEvent, { type: "error" }>) => Promise<void> | void;
 }
 
 export interface CreateApiClientOptions {
@@ -693,9 +718,7 @@ export class NarrativeApiClient {
     return this.request(API_ROUTES.aiStatus, aiStatusResponseSchema, options);
   }
 
-  listAiProviders(
-    options: RequestOptions = {},
-  ): Promise<AiProviderListResponse> {
+  listAiProviders(options: RequestOptions = {}): Promise<AiProviderListResponse> {
     return this.request(API_ROUTES.aiProviders, aiProviderListResponseSchema, options);
   }
 
@@ -725,19 +748,18 @@ export class NarrativeApiClient {
     options: RequestOptions = {},
   ): Promise<AiProviderDto> {
     const body = updateAiProviderRequestSchema.parse(input);
-    return this.request(
-      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}`,
-      aiProviderSchema,
-      { ...options, method: "PATCH", body },
-    );
+    return this.request(`${API_ROUTES.aiProviders}/${encodePathSegment(id)}`, aiProviderSchema, {
+      ...options,
+      method: "PATCH",
+      body,
+    });
   }
 
   deleteAiProvider(id: string, options: RequestOptions = {}): Promise<AiProviderDto> {
-    return this.request(
-      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}`,
-      aiProviderSchema,
-      { ...options, method: "DELETE" },
-    );
+    return this.request(`${API_ROUTES.aiProviders}/${encodePathSegment(id)}`, aiProviderSchema, {
+      ...options,
+      method: "DELETE",
+    });
   }
 
   activateAiProvider(id: string, options: RequestOptions = {}): Promise<AiProviderDto> {
@@ -748,11 +770,20 @@ export class NarrativeApiClient {
     );
   }
 
-  testAiProvider(id: string, options: RequestOptions = {}): Promise<AiProviderTestResponse> {
+  testAiProvider(
+    id: string,
+    options: RequestOptions & { readonly probeCapabilities?: boolean } = {},
+  ): Promise<AiProviderTestResponse> {
+    const { probeCapabilities, ...requestOptions } = options;
+    const body = probeCapabilities === undefined ? undefined : { probeCapabilities };
     return this.request(
       `${API_ROUTES.aiProviders}/${encodePathSegment(id)}/test`,
       aiProviderTestResponseSchema,
-      { ...options, method: "POST" },
+      {
+        ...requestOptions,
+        method: "POST",
+        ...(body !== undefined ? { body } : {}),
+      },
     );
   }
 
@@ -824,6 +855,197 @@ export class NarrativeApiClient {
       conversationSchema,
       { ...options, method: "POST" },
     );
+  }
+
+  restoreConversation(id: string, options: RequestOptions = {}): Promise<ConversationDto> {
+    return this.request(conversationRestoreRoute(id), conversationSchema, {
+      ...options,
+      method: "POST",
+    });
+  }
+
+  deleteConversation(id: string, options: RequestOptions = {}): Promise<ConversationDto> {
+    return this.request(
+      `${API_ROUTES.conversations}/${encodePathSegment(id)}`,
+      conversationSchema,
+      {
+        ...options,
+        method: "DELETE",
+      },
+    );
+  }
+
+  getConversationContext(id: string, options: RequestOptions = {}): Promise<NarrativeContextDto> {
+    return this.request(conversationContextRoute(id), narrativeContextSchema, options);
+  }
+
+  listConversationGenerations(
+    id: string,
+    query: PaginationQuery = {},
+    options: RequestOptions = {},
+  ): Promise<AiGenerationListResponse> {
+    return this.request(
+      buildQuery(conversationGenerationsRoute(id), {
+        limit: query.limit,
+        offset: query.offset,
+      }),
+      aiGenerationListResponseSchema,
+      options,
+    );
+  }
+
+  cancelGeneration(
+    conversationId: string,
+    generationId: string,
+    options: RequestOptions = {},
+  ): Promise<CancelGenerationResponse> {
+    return this.request(
+      conversationCancelGenerationRoute(conversationId, generationId),
+      cancelGenerationResponseSchema,
+      { ...options, method: "POST" },
+    );
+  }
+
+  /**
+   * Streams a reply as real Server-Sent Events. Each validated event is
+   * dispatched to the matching handler; the terminal event is returned.
+   */
+  async streamConversationReply(
+    conversationId: string,
+    input: ReplyStreamRequest,
+    handlers: ReplyStreamHandlers = {},
+    options: RequestOptions = {},
+  ): Promise<ReplyStreamEvent | null> {
+    const body = replyStreamRequestSchema.parse(input);
+    if (options.signal?.aborted) {
+      throw new ApiClientError("Request was aborted", { kind: "aborted" });
+    }
+    const url = joinApiUrl(this.config.apiBaseUrl, conversationReplyStreamRoute(conversationId));
+    const fetchFn = this.fetchFn;
+    let response: Response;
+    try {
+      response = await fetchFn(url, {
+        method: "POST",
+        headers: {
+          accept: "text/event-stream",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+        ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      });
+    } catch (error) {
+      throw this.translateFetchError(error, false, options.signal?.aborted ?? false);
+    }
+
+    if (!response.ok) {
+      let rawBody: string;
+      try {
+        rawBody = await response.text();
+      } catch {
+        rawBody = "";
+      }
+      this.parseResponse(false, response.status, rawBody, replyStreamEventSchema);
+      throw new ApiClientError(`Request failed with HTTP ${response.status}`, {
+        kind: "http",
+        status: response.status,
+      });
+    }
+
+    const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+    if (!contentType.includes("text/event-stream")) {
+      let rawBody: string;
+      try {
+        rawBody = await response.text();
+      } catch (error) {
+        throw this.translateFetchError(error, false, options.signal?.aborted ?? false);
+      }
+      this.parseResponse(false, response.status, rawBody, replyStreamEventSchema);
+      return null;
+    }
+
+    const reader = response.body?.getReader();
+    if (reader === undefined) {
+      throw new ApiClientError("The stream response has no readable body", {
+        kind: "contract",
+        status: response.status,
+      });
+    }
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let terminal: ReplyStreamEvent | null = null;
+
+    const dispatch = async (block: string): Promise<void> => {
+      const dataLines: string[] = [];
+      for (const line of block.split(/\r?\n/)) {
+        if (line.startsWith("data:")) {
+          dataLines.push(line.slice(5).trimStart());
+        }
+      }
+      if (dataLines.length === 0) return;
+      const rawData = dataLines.join("\n").trim();
+      if (rawData.length === 0) return;
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(rawData) as unknown;
+      } catch {
+        throw new ApiClientError("Server stream event is not valid JSON", {
+          kind: "contract",
+          status: response.status,
+        });
+      }
+      const parsed = replyStreamEventSchema.safeParse(parsedJson);
+      if (!parsed.success) {
+        throw new ApiClientError("Server stream event does not match the expected contract", {
+          kind: "contract",
+          status: response.status,
+          details: parsed.error.issues,
+        });
+      }
+      const event = parsed.data;
+      if (event.type === "start") {
+        await handlers.onStart?.(event);
+      } else if (event.type === "delta") {
+        await handlers.onDelta?.(event);
+      } else if (event.type === "done") {
+        terminal = event;
+        await handlers.onDone?.(event);
+      } else if (event.type === "cancelled") {
+        terminal = event;
+        await handlers.onCancelled?.(event);
+      } else {
+        terminal = event;
+        await handlers.onError?.(event);
+      }
+    };
+
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        for (;;) {
+          const separator = /\r?\n\r?\n/.exec(buffer);
+          if (separator === null) break;
+          const block = buffer.slice(0, separator.index);
+          buffer = buffer.slice(separator.index + separator[0].length);
+          await dispatch(block);
+        }
+        if (terminal !== null) {
+          await reader.cancel().catch(() => undefined);
+          break;
+        }
+      }
+      if (terminal === null) {
+        buffer += decoder.decode();
+        if (buffer.trim().length > 0) await dispatch(buffer);
+      }
+    } catch (error) {
+      if (error instanceof ApiClientError) throw error;
+      throw this.translateFetchError(error, false, options.signal?.aborted ?? false);
+    } finally {
+      reader.releaseLock?.();
+    }
+    return terminal;
   }
 
   listConversationMessages(

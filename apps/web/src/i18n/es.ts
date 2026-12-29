@@ -1411,23 +1411,30 @@ export const esTranslations: Readonly<Record<string, string>> = {
   "AI providers unavailable": "Proveedores de IA no disponibles",
   "API key": "Clave de API",
   "API key (optional)": "Clave de API (opcional)",
-  "API keys are stored only in the backend database and are never returned by the API, written to logs or included in exports. Model discovery and connection tests call the provider's /models endpoint from the server.": "Las claves de API se guardan solo en la base de datos del backend y nunca se devuelven mediante la API, ni se escriben en los registros ni se incluyen en las exportaciones. El descubrimiento de modelos y las pruebas de conexión llaman al endpoint /models del proveedor desde el servidor.",
-  "Activate": "Activar",
+  "API keys are stored only in the backend database and are never returned by the API, written to logs or included in exports. Model discovery and connection tests call the provider's /models endpoint from the server.":
+    "Las claves de API se guardan solo en la base de datos del backend y nunca se devuelven mediante la API, ni se escriben en los registros ni se incluyen en las exportaciones. El descubrimiento de modelos y las pruebas de conexión llaman al endpoint /models del proveedor desde el servidor.",
+  Activate: "Activar",
   "Active AI provider updated": "Proveedor de IA activo actualizado",
   "Active AI status": "Estado de IA activo",
   "Active reply engine": "Motor de respuestas activo",
   "Add AI provider": "Añadir proveedor de IA",
   "Add provider": "Añadir proveedor",
-  "Any server that implements OpenAI-compatible /models and /chat/completions.": "Cualquier servidor que implemente /models y /chat/completions compatibles con OpenAI.",
-  "Applied to the character catalog, portrait cards and roleplay chat panes.": "Se aplica al catálogo de personajes, las tarjetas con retrato y los paneles de chat de rol.",
-  "At least one collection has more records on the server than were loaded on the first page (up to 100 per collection). Export includes only the loaded records and marks the partial collections.": "Al menos una colección tiene más registros en el servidor que los cargados en la primera página (hasta 100 por colección). La exportación incluye solo los registros cargados y marca las colecciones parciales.",
+  "Any server that implements OpenAI-compatible /models and /chat/completions.":
+    "Cualquier servidor que implemente /models y /chat/completions compatibles con OpenAI.",
+  "Applied to the character catalog, portrait cards and roleplay chat panes.":
+    "Se aplica al catálogo de personajes, las tarjetas con retrato y los paneles de chat de rol.",
+  "At least one collection has more records on the server than were loaded on the first page (up to 100 per collection). Export includes only the loaded records and marks the partial collections.":
+    "Al menos una colección tiene más registros en el servidor que los cargados en la primera página (hasta 100 por colección). La exportación incluye solo los registros cargados y marca las colecciones parciales.",
   "Available models": "Modelos disponibles",
   "Back to characters": "Volver a personajes",
   "Base URL": "URL base",
-  "Base URL of the OpenAI-compatible API (usually ends in /v1). Trailing slashes are normalized by the server.": "URL base de la API compatible con OpenAI (normalmente termina en /v1). El servidor normaliza las barras finales.",
+  "Base URL of the OpenAI-compatible API (usually ends in /v1). Trailing slashes are normalized by the server.":
+    "URL base de la API compatible con OpenAI (normalmente termina en /v1). El servidor normaliza las barras finales.",
   "Between 0 and 2. Default 0.7.": "Entre 0 y 2. Valor predeterminado 0.7.",
-  "Browse the cast as a visual library. Each card carries portrait, name, summary, state, world and narrative context; open chat directly without going through forms.": "Explora el reparto como una biblioteca visual. Cada tarjeta muestra retrato, nombre, resumen, estado, mundo y contexto narrativo; abre el chat directamente sin pasar por formularios.",
-  "Browse the visual character catalog and open a roleplay conversation directly.": "Explora el catálogo visual de personajes y abre directamente una conversación de rol.",
+  "Browse the cast as a visual library. Each card carries portrait, name, summary, state, world and narrative context; open chat directly without going through forms.":
+    "Explora el reparto como una biblioteca visual. Cada tarjeta muestra retrato, nombre, resumen, estado, mundo y contexto narrativo; abre el chat directamente sin pasar por formularios.",
+  "Browse the visual character catalog and open a roleplay conversation directly.":
+    "Explora el catálogo visual de personajes y abre directamente una conversación de rol.",
   "Character activity": "Actividad del personaje",
   "Character catalog": "Catálogo de personajes",
   "Character inspector": "Inspector del personaje",
@@ -1435,125 +1442,275 @@ export const esTranslations: Readonly<Record<string, string>> = {
   "Characters density": "Densidad de personajes",
   "Characters · Roleplay": "Personajes · Rol",
   "Clear selection": "Borrar selección",
-  "Complete Spanish interface (default), including routes, dialogs and notices.": "Interfaz completa en español (predeterminada), incluidas rutas, diálogos y avisos.",
+  "Complete Spanish interface (default), including routes, dialogs and notices.":
+    "Interfaz completa en español (predeterminada), incluidas rutas, diálogos y avisos.",
   "Complete loaded catalog": "Catálogo cargado completo",
-  "Configure real server-side AI providers, discover their available models, test connectivity and choose which one answers roleplay replies. Credentials are write-only and never returned to the browser.": "Configura proveedores de IA reales en el servidor, descubre sus modelos disponibles, prueba la conectividad y elige cuál responde a las respuestas de rol. Las credenciales son de solo escritura y nunca se devuelven al navegador.",
-  "Configured": "Configurado",
+  "Configure real server-side AI providers, discover their available models, test connectivity and choose which one answers roleplay replies. Credentials are write-only and never returned to the browser.":
+    "Configura proveedores de IA reales en el servidor, descubre sus modelos disponibles, prueba la conectividad y elige cuál responde a las respuestas de rol. Las credenciales son de solo escritura y nunca se devuelven al navegador.",
+  Configured: "Configurado",
   "Configured AI providers": "Proveedores de IA configurados",
   "Connection failed": "Conexión fallida",
   "Connection successful": "Conexión correcta",
   "Connection type": "Tipo de conexión",
-  "Create a world in Studio and add its first character. The character will appear here as a visual card ready for roleplay chat.": "Crea un mundo en Estudio y añade su primer personaje. El personaje aparecerá aquí como una tarjeta visual lista para el chat de rol.",
+  "Create a world in Studio and add its first character. The character will appear here as a visual card ready for roleplay chat.":
+    "Crea un mundo en Estudio y añade su primer personaje. El personaje aparecerá aquí como una tarjeta visual lista para el chat de rol.",
   "Create provider": "Crear proveedor",
   "Current AI status": "Estado actual de la IA",
-  "Delete": "Eliminar",
+  Delete: "Eliminar",
   "Delete AI provider": "Eliminar proveedor de IA",
   "Delete failed": "Error al eliminar",
   "Delete provider": "Eliminar proveedor",
-  "Delete {name}? This action cannot be undone.": "¿Eliminar {name}? Esta acción no se puede deshacer.",
+  "Delete {name}? This action cannot be undone.":
+    "¿Eliminar {name}? Esta acción no se puede deshacer.",
   "Discover models": "Descubrir modelos",
-  "Discovered {count} model(s). Select one to use it as the model.": "Se descubrieron {count} modelo(s). Selecciona uno para usarlo como modelo.",
-  "Discovery and connection tests use the currently saved provider configuration, not unsaved form edits.": "El descubrimiento y las pruebas de conexión usan la configuración guardada del proveedor, no los cambios sin guardar del formulario.",
-  "Discovery queries /models for a saved provider using its stored credentials. Save this provider first, then edit it or use the card actions to discover models and test the connection.": "El descubrimiento consulta /models de un proveedor guardado usando sus credenciales almacenadas. Guarda primero este proveedor y después edítalo o usa las acciones de la tarjeta para descubrir modelos y probar la conexión.",
-  "Drag the canvas to pan. Select a node or connection to inspect and edit its records.": "Arrastra el lienzo para desplazarlo. Selecciona un nodo o una conexión para inspeccionar y editar sus registros.",
+  "Discovered {count} model(s). Select one to use it as the model.":
+    "Se descubrieron {count} modelo(s). Selecciona uno para usarlo como modelo.",
+  "Discovery and connection tests use the currently saved provider configuration, not unsaved form edits.":
+    "El descubrimiento y las pruebas de conexión usan la configuración guardada del proveedor, no los cambios sin guardar del formulario.",
+  "Discovery queries /models for a saved provider using its stored credentials. Save this provider first, then edit it or use the card actions to discover models and test the connection.":
+    "El descubrimiento consulta /models de un proveedor guardado usando sus credenciales almacenadas. Guarda primero este proveedor y después edítalo o usa las acciones de la tarjeta para descubrir modelos y probar la conexión.",
+  "Drag the canvas to pan. Select a node or connection to inspect and edit its records.":
+    "Arrastra el lienzo para desplazarlo. Selecciona un nodo o una conexión para inspeccionar y editar sus registros.",
   "Edit AI provider": "Editar proveedor de IA",
   "Edit in Studio": "Editar en Estudio",
-  "English interface. Spanish is the default language.": "Interfaz en inglés. El español es el idioma predeterminado.",
+  "English interface. Spanish is the default language.":
+    "Interfaz en inglés. El español es el idioma predeterminado.",
   "Environment fallback": "Respaldo del entorno",
-  "Every collection fit on the first loaded page. The export is a JSON snapshot of the stored records shown here; it is not a database backup and contains no revision history.": "Todas las colecciones caben en la primera página cargada. La exportación es una instantánea JSON de los registros almacenados que se muestran aquí; no es una copia de seguridad de la base de datos ni contiene historial de revisiones.",
-  "Exact model identifier sent to the provider in chat/completions requests.": "Identificador exacto del modelo enviado al proveedor en las solicitudes chat/completions.",
+  "Every collection fit on the first loaded page. The export is a JSON snapshot of the stored records shown here; it is not a database backup and contains no revision history.":
+    "Todas las colecciones caben en la primera página cargada. La exportación es una instantánea JSON de los registros almacenados que se muestran aquí; no es una copia de seguridad de la base de datos ni contiene historial de revisiones.",
+  "Exact model identifier sent to the provider in chat/completions requests.":
+    "Identificador exacto del modelo enviado al proveedor en las solicitudes chat/completions.",
   "Export loaded records": "Exportar registros cargados",
   "Filter by name, summary, state or world": "Filtrar por nombre, resumen, estado o mundo",
   "Focused event": "Evento enfocado",
   "For example: Local Ollama": "Por ejemplo: Ollama local",
   "Four environments, one shell": "Cuatro entornos, un solo marco",
   "Graph zoom": "Zoom del grafo",
-  "Inspect": "Inspeccionar",
+  Inspect: "Inspeccionar",
   "Inspect event": "Inspeccionar evento",
-  "Integer between 64 and 32768, or blank for no explicit limit.": "Entero entre 64 y 32768, o en blanco para no fijar límite.",
+  "Integer between 64 and 32768, or blank for no explicit limit.":
+    "Entero entre 64 y 32768, o en blanco para no fijar límite.",
   "Leave blank to keep the stored key": "Déjalo en blanco para conservar la clave almacenada",
   "Loaded records available for export": "Registros cargados disponibles para exportar",
   "Loaded records exported": "Registros cargados exportados",
   "Loading AI providers.": "Cargando proveedores de IA.",
   "Loading AI status.": "Cargando estado de la IA.",
   "Loading characters and worlds.": "Cargando personajes y mundos.",
-  "Local Ollama through its OpenAI-compatible /v1 endpoints (default http://127.0.0.1:11434/v1).": "Ollama local mediante sus endpoints /v1 compatibles con OpenAI (predeterminado http://127.0.0.1:11434/v1).",
+  "Local Ollama through its OpenAI-compatible /v1 endpoints (default http://127.0.0.1:11434/v1).":
+    "Ollama local mediante sus endpoints /v1 compatibles con OpenAI (predeterminado http://127.0.0.1:11434/v1).",
   "Max tokens": "Tokens máximos",
   "Max tokens (optional)": "Tokens máximos (opcional)",
-  "Max tokens must be an integer between 64 and 32768, or blank for no limit.": "Los tokens máximos deben ser un entero entre 64 y 32768, o quedar en blanco para no fijar límite.",
-  "Model": "Modelo",
+  "Max tokens must be an integer between 64 and 32768, or blank for no limit.":
+    "Los tokens máximos deben ser un entero entre 64 y 32768, o quedar en blanco para no fijar límite.",
+  Model: "Modelo",
   "Models discovered ({count}): {models}": "Modelos descubiertos ({count}): {models}",
   "Next event": "Evento siguiente",
-  "No AI provider is configured. Manual roleplay chat works without AI; add a provider below to enable AI-assisted replies.": "No hay ningún proveedor de IA configurado. El chat de rol manual funciona sin IA; añade un proveedor abajo para habilitar las respuestas asistidas por IA.",
+  "No AI provider is configured. Manual roleplay chat works without AI; add a provider below to enable AI-assisted replies.":
+    "No hay ningún proveedor de IA configurado. El chat de rol manual funciona sin IA; añade un proveedor abajo para habilitar las respuestas asistidas por IA.",
   "No characters yet": "Aún no hay personajes",
-  "No stored provider yet. Add an OpenAI, OpenAI-compatible or local Ollama provider to enable AI replies and model discovery.": "Aún no hay proveedores guardados. Añade un proveedor de OpenAI, compatible con OpenAI u Ollama local para habilitar las respuestas de IA y el descubrimiento de modelos.",
+  "No stored provider yet. Add an OpenAI, OpenAI-compatible or local Ollama provider to enable AI replies and model discovery.":
+    "Aún no hay proveedores guardados. Añade un proveedor de OpenAI, compatible con OpenAI u Ollama local para habilitar las respuestas de IA y el descubrimiento de modelos.",
   "No stored relationships touch this node.": "Ninguna relación guardada toca este nodo.",
   "No world context selected": "Sin contexto de mundo seleccionado",
   "Not limited": "Sin límite",
   "Not required": "No requerida",
-  "Official OpenAI API at https://api.openai.com/v1.": "API oficial de OpenAI en https://api.openai.com/v1.",
-  "One structured place for narrative worlds: construct in the Studio, roleplay in Characters, observe in the Observatory and preserve in the Archive. Every view reads the live platform API.": "Un lugar estructurado para mundos narrativos: construye en Estudio, juega en Personajes, observa en el Observatorio y preserva en el Archivo. Cada vista lee la API en vivo de la plataforma.",
+  "Official OpenAI API at https://api.openai.com/v1.":
+    "API oficial de OpenAI en https://api.openai.com/v1.",
+  "One structured place for narrative worlds: construct in the Studio, roleplay in Characters, observe in the Observatory and preserve in the Archive. Every view reads the live platform API.":
+    "Un lugar estructurado para mundos narrativos: construye en Estudio, juega en Personajes, observa en el Observatorio y preserva en el Archivo. Cada vista lee la API en vivo de la plataforma.",
   "Open Characters": "Abrir Personajes",
   "Open Studio · Locations": "Abrir Estudio · Ubicaciones",
   "Open chat": "Abrir chat",
-  "OpenAI": "OpenAI",
-  "Ollama": "Ollama",
-  "Optional for OpenAI-compatible and local providers": "Opcional para proveedores compatibles con OpenAI y locales",
+  OpenAI: "OpenAI",
+  Ollama: "Ollama",
+  "Optional for OpenAI-compatible and local providers":
+    "Opcional para proveedores compatibles con OpenAI y locales",
   "Partial first page": "Primera página parcial",
   "Portrait URL (optional)": "URL del retrato (opcional)",
   "Preservation snapshot": "Instantánea de preservación",
   "Previous event": "Evento anterior",
-  "Provider": "Proveedor",
+  Provider: "Proveedor",
   "Provider name": "Nombre del proveedor",
   "Provider registry": "Registro de proveedores",
-  "Provider settings are stored server-side. The API key is write-only: it is never returned by the API after saving.": "La configuración del proveedor se guarda en el servidor. La clave de API es de solo escritura: la API nunca la devuelve después de guardarla.",
+  "Provider settings are stored server-side. The API key is write-only: it is never returned by the API after saving.":
+    "La configuración del proveedor se guarda en el servidor. La clave de API es de solo escritura: la API nunca la devuelve después de guardarla.",
   "Remove stored API key": "Eliminar la clave de API almacenada",
   "Reset view": "Restablecer vista",
-  "Roleplay": "Rol",
-  "Saves apiKey as null so requests are sent without authorization.": "Guarda apiKey como null para que las solicitudes se envíen sin autorización.",
-  "Select Inspect on a character card to review its stored fields without leaving the visual catalog.": "Selecciona Inspeccionar en una tarjeta de personaje para revisar sus campos guardados sin salir del catálogo visual.",
+  Roleplay: "Rol",
+  "Saves apiKey as null so requests are sent without authorization.":
+    "Guarda apiKey como null para que las solicitudes se envíen sin autorización.",
+  "Select Inspect on a character card to review its stored fields without leaving the visual catalog.":
+    "Selecciona Inspeccionar en una tarjeta de personaje para revisar sus campos guardados sin salir del catálogo visual.",
   "Select a character card": "Selecciona una tarjeta de personaje",
-  "Select a character, location or connection in the graph to inspect its stored relationships.": "Selecciona un personaje, una ubicación o una conexión en el grafo para inspeccionar sus relaciones guardadas.",
+  "Select a character, location or connection in the graph to inspect its stored relationships.":
+    "Selecciona un personaje, una ubicación o una conexión en el grafo para inspeccionar sus relaciones guardadas.",
   "Select a discovered model": "Selecciona un modelo descubierto",
-  "Select a world in the workspace selector to create characters. Existing characters from every world remain visible here.": "Selecciona un mundo en el selector del espacio de trabajo para crear personajes. Los personajes existentes de todos los mundos siguen visibles aquí.",
-  "Sent only to the backend over the API request; stored server-side and never shown again. Leave blank when editing to keep the current key.": "Se envía solo al backend en la solicitud de la API; se almacena en el servidor y nunca se vuelve a mostrar. Déjalo en blanco al editar para conservar la clave actual.",
-  "Showing {n} of {m} active characters. Cards read live records from the selected worlds; no placeholder or fabricated characters are displayed.": "Mostrando {n} de {m} personajes activos. Las tarjetas leen registros reales de los mundos seleccionados; no se muestran personajes de ejemplo ni inventados.",
-  "Stored in character metadata as portraitUrl. Only http(s), root-relative or base64 image URLs are rendered; otherwise a monogram is shown.": "Se guarda en los metadatos del personaje como portraitUrl. Solo se renderizan URL de imagen http(s), relativas a la raíz o base64; en caso contrario se muestra un monograma.",
-  "Stored in character metadata as portraitUrl; falls back to a monogram.": "Se guarda en los metadatos del personaje como portraitUrl; si no, se muestra un monograma.",
+  "Select a world in the workspace selector to create characters. Existing characters from every world remain visible here.":
+    "Selecciona un mundo en el selector del espacio de trabajo para crear personajes. Los personajes existentes de todos los mundos siguen visibles aquí.",
+  "Sent only to the backend over the API request; stored server-side and never shown again. Leave blank when editing to keep the current key.":
+    "Se envía solo al backend en la solicitud de la API; se almacena en el servidor y nunca se vuelve a mostrar. Déjalo en blanco al editar para conservar la clave actual.",
+  "Showing {n} of {m} active characters. Cards read live records from the selected worlds; no placeholder or fabricated characters are displayed.":
+    "Mostrando {n} de {m} personajes activos. Las tarjetas leen registros reales de los mundos seleccionados; no se muestran personajes de ejemplo ni inventados.",
+  "Stored in character metadata as portraitUrl. Only http(s), root-relative or base64 image URLs are rendered; otherwise a monogram is shown.":
+    "Se guarda en los metadatos del personaje como portraitUrl. Solo se renderizan URL de imagen http(s), relativas a la raíz o base64; en caso contrario se muestra un monograma.",
+  "Stored in character metadata as portraitUrl; falls back to a monogram.":
+    "Se guarda en los metadatos del personaje como portraitUrl; si no, se muestra un monograma.",
   "Stored on server": "Almacenada en el servidor",
   "Stored provider": "Proveedor almacenado",
-  "Temperature": "Temperatura",
+  Temperature: "Temperatura",
   "Temperature must be a number between 0 and 2.": "La temperatura debe ser un número entre 0 y 2.",
   "Test connection": "Probar conexión",
   "Test saved connection": "Probar conexión guardada",
-  "The JSON file contains only the records loaded in this view, not unloaded pages.": "El archivo JSON contiene solo los registros cargados en esta vista, no páginas sin cargar.",
-  "The active connection comes from server environment variables (NARRATIVE_AI_API_KEY, NARRATIVE_AI_BASE_URL, NARRATIVE_AI_MODEL). Environment credentials are read-only here; adding and activating a stored provider overrides the fallback.": "La conexión activa proviene de variables de entorno del servidor (NARRATIVE_AI_API_KEY, NARRATIVE_AI_BASE_URL, NARRATIVE_AI_MODEL). Las credenciales de entorno son de solo lectura aquí; añadir y activar un proveedor almacenado reemplaza el respaldo.",
-  "The active provider reported by AI status is not present in the provider list. Refresh to reconcile the view.": "El proveedor activo informado por el estado de IA no está en la lista de proveedores. Actualiza para reconciliar la vista.",
-  "The approved dark violet palette and typography system. Appearance options are functional and apply immediately.": "La paleta oscura violeta aprobada y el sistema tipográfico. Las opciones de apariencia son funcionales y se aplican de inmediato.",
-  "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment.": "La URL base debe ser una URL http(s) válida sin credenciales incrustadas, cadena de consulta ni fragmento.",
+  "The JSON file contains only the records loaded in this view, not unloaded pages.":
+    "El archivo JSON contiene solo los registros cargados en esta vista, no páginas sin cargar.",
+  "The active connection comes from server environment variables (NARRATIVE_AI_API_KEY, NARRATIVE_AI_BASE_URL, NARRATIVE_AI_MODEL). Environment credentials are read-only here; adding and activating a stored provider overrides the fallback.":
+    "La conexión activa proviene de variables de entorno del servidor (NARRATIVE_AI_API_KEY, NARRATIVE_AI_BASE_URL, NARRATIVE_AI_MODEL). Las credenciales de entorno son de solo lectura aquí; añadir y activar un proveedor almacenado reemplaza el respaldo.",
+  "The active provider reported by AI status is not present in the provider list. Refresh to reconcile the view.":
+    "El proveedor activo informado por el estado de IA no está en la lista de proveedores. Actualiza para reconciliar la vista.",
+  "The approved dark violet palette and typography system. Appearance options are functional and apply immediately.":
+    "La paleta oscura violeta aprobada y el sistema tipográfico. Las opciones de apariencia son funcionales y se aplican de inmediato.",
+  "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment.":
+    "La URL base debe ser una URL http(s) válida sin credenciales incrustadas, cadena de consulta ni fragmento.",
   "The provider returned an empty model list.": "El proveedor devolvió una lista de modelos vacía.",
-  "The stored provider and its server-side API key will be removed. If it was active, AI replies fall back to the environment configuration or become unconfigured.": "Se eliminarán el proveedor almacenado y su clave de API del servidor. Si estaba activo, las respuestas de IA vuelven a la configuración de entorno o quedan sin configurar.",
+  "The stored provider and its server-side API key will be removed. If it was active, AI replies fall back to the environment configuration or become unconfigured.":
+    "Se eliminarán el proveedor almacenado y su clave de API del servidor. Si estaba activo, las respuestas de IA vuelven a la configuración de entorno o quedan sin configurar.",
   "Timeline navigation": "Navegación de la línea temporal",
   "Zoom in": "Acercar",
   "Zoom out": "Alejar",
   "v{version}": "v{version}",
   "{count} provider(s)": "{count} proveedor(es)",
-  "{count} stored relationship(s) touch this node.": "{count} relación(es) guardada(s) tocan este nodo.",
+  "{count} stored relationship(s) touch this node.":
+    "{count} relación(es) guardada(s) tocan este nodo.",
   "{position} of {total}": "{position} de {total}",
   "{total} event(s)": "{total} evento(s)",
   "{type}: {name}": "Tipo {type}: {name}",
-  "Roleplay chat with characters using manual writing or AI-assisted replies.": "Chat de rol con personajes mediante escritura manual o respuestas asistidas por IA.",
-  "Visual library of characters with portrait, state and direct access to chat.": "Biblioteca visual de personajes con retrato, estado y acceso directo al chat.",
-  "All persistent roleplay conversations in the selected world.": "Todas las conversaciones de rol persistentes del mundo seleccionado.",
-  "Per-environment density for Studio, Characters, Observatory and Archive.": "Densidad por entorno para Estudio, Personajes, Observatorio y Archivo.",
-  "Configure, discover models and test the active AI provider.": "Configura, descubre modelos y prueba el proveedor de IA activo.",
-  "Inspect the interactive relationship graph, timeline, events and analysis.": "Inspecciona el grafo interactivo de relaciones, la línea temporal, los eventos y el análisis.",
-  "Consult the library, current versions, event history and sessions.": "Consulta la biblioteca, las versiones actuales, el historial de eventos y las sesiones.",
-  "Functional appearance, density, AI providers, navigation and accessibility options.": "Opciones funcionales de apariencia, densidad, proveedores de IA, navegación y accesibilidad.",
-  "Browse the visual character catalog, inspect each card and open a persistent roleplay conversation directly.": "Explora el catálogo visual de personajes, inspecciona cada tarjeta y abre directamente una conversación de rol persistente.",
-  "Critical": "Crítico",
-  "High": "Alto",
-  "Medium": "Medio",
-  "Low": "Bajo",
+  "Roleplay chat with characters using manual writing or AI-assisted replies.":
+    "Chat de rol con personajes mediante escritura manual o respuestas asistidas por IA.",
+  "Visual library of characters with portrait, state and direct access to chat.":
+    "Biblioteca visual de personajes con retrato, estado y acceso directo al chat.",
+  "All persistent roleplay conversations in the selected world.":
+    "Todas las conversaciones de rol persistentes del mundo seleccionado.",
+  "Per-environment density for Studio, Characters, Observatory and Archive.":
+    "Densidad por entorno para Estudio, Personajes, Observatorio y Archivo.",
+  "Configure, discover models and test the active AI provider.":
+    "Configura, descubre modelos y prueba el proveedor de IA activo.",
+  "Inspect the interactive relationship graph, timeline, events and analysis.":
+    "Inspecciona el grafo interactivo de relaciones, la línea temporal, los eventos y el análisis.",
+  "Consult the library, current versions, event history and sessions.":
+    "Consulta la biblioteca, las versiones actuales, el historial de eventos y las sesiones.",
+  "Functional appearance, density, AI providers, navigation and accessibility options.":
+    "Opciones funcionales de apariencia, densidad, proveedores de IA, navegación y accesibilidad.",
+  "Browse the visual character catalog, inspect each card and open a persistent roleplay conversation directly.":
+    "Explora el catálogo visual de personajes, inspecciona cada tarjeta y abre directamente una conversación de rol persistente.",
+  Critical: "Crítico",
+  High: "Alto",
+  Medium: "Medio",
+  Low: "Bajo",
   "Loading events.": "Cargando eventos.",
+  "Top P must be a number between 0 and 1, or blank.":
+    "Top P debe ser un número entre 0 y 1, o quedar vacío.",
+  "Context window must be an integer between 256 and 10000000, or blank for the default budget.":
+    "La ventana de contexto debe ser un entero entre 256 y 10000000, o quedar vacía para usar el presupuesto por defecto.",
+  "Capabilities unprobed": "Capacidades sin sondear",
+  "SSE streaming supported": "Streaming SSE compatible",
+  "Non-streaming only": "Solo respuestas completas",
+  "Temperature: supported": "Temperatura: compatible",
+  "Temperature: unsupported": "Temperatura: incompatible",
+  "Top P: supported": "Top P: compatible",
+  "Top P: unsupported": "Top P: incompatible",
+  "Max tokens: supported": "Máx. de tokens: compatible",
+  "Max tokens: unsupported": "Máx. de tokens: incompatible",
+  "Probed {time}": "Sondeado {time}",
+  "Top P": "Top P (núcleo)",
+  "Provider default": "Valor del proveedor",
+  "Context window": "Ventana de contexto",
+  "Default budget (8192)": "Presupuesto por defecto (8192)",
+  "Last test passed": "Última prueba correcta",
+  "Last test failed": "Última prueba fallida",
+  "Probe streaming & chat": "Sondear streaming y chat",
+  "Top P (optional)": "Top P (opcional)",
+  "Between 0 and 1, or blank to use the provider default.":
+    "Entre 0 y 1, o vacío para usar el valor del proveedor.",
+  "Disabled: this provider reported no temperature support.":
+    "Deshabilitado: este proveedor indicó que no admite temperature.",
+  "Disabled: this provider reported no top_p support.":
+    "Deshabilitado: este proveedor indicó que no admite top_p.",
+  "Disabled: this provider reported no max_tokens support.":
+    "Deshabilitado: este proveedor indicó que no admite max_tokens.",
+  "Context window (optional)": "Ventana de contexto (opcional)",
+  "Used to size recent history vs. narrative memory summaries.":
+    "Se usa para equilibrar el historial reciente frente a los resúmenes de memoria narrativa.",
+  "Cancelled partial": "Fragmento cancelado",
+  "Incomplete reply": "Respuesta incompleta",
+  "Narrative context & memory": "Contexto narrativo y memoria",
+  "Context & memory inspection": "Inspección de contexto y memoria",
+  "Inspect the layered narrative prompt sent to the model. Confirmed canon and narrative memory stay strictly separated.":
+    "Inspecciona el prompt narrativo por capas enviado al modelo. El canon confirmado y la memoria narrativa permanecen estrictamente separados.",
+  "Building narrative context.": "Construyendo contexto narrativo.",
+  "Narrative context unavailable": "Contexto narrativo no disponible",
+  "Budget & provider": "Presupuesto y proveedor",
+  "Estimated prompt tokens": "Tokens estimados del prompt",
+  "default 8192": "por defecto 8192",
+  "Recent window": "Ventana reciente",
+  "{recent} recent · {summarized} summarized": "{recent} recientes · {summarized} resumidos",
+  "Active provider": "Proveedor activo",
+  "Confirmed canon": "Canon confirmado",
+  "World canon v{version}": "Canon del mundo v{version}",
+  "No confirmed canon proposal recorded in this conversation yet.":
+    "Aún no hay ninguna propuesta de canon confirmada en esta conversación.",
+  "Narrative memory": "Memoria narrativa",
+  "Non-canon memory": "Memoria no canónica",
+  "Conversation summaries are descriptive recollection, never canon.":
+    "Los resúmenes de conversación son recuerdo descriptivo, nunca canon.",
+  "No conversation summary or cross-conversation memory has been generated yet.":
+    "Aún no se ha generado ningún resumen ni memoria entre conversaciones.",
+  "Current summary": "Resumen actual",
+  "Related conversation": "Conversación relacionada",
+  "seq {from}-{to}": "sec. {from}-{to}",
+  "Keywords: {keywords}": "Palabras clave: {keywords}",
+  "Relevant relationships": "Relaciones relevantes",
+  "Generation cancelled": "Generación cancelada",
+  "Any streamed reply fragment has been saved without duplicating messages.":
+    "Todo fragmento recibido se guardó sin duplicar mensajes.",
+  "The AI reply stream ended unexpectedly.":
+    "La transmisión de la respuesta de IA finalizó de forma inesperada.",
+  "Manual mode": "Modo manual",
+  "Hide context": "Ocultar contexto",
+  "Context & memory": "Contexto y memoria",
+  Restore: "Restaurar",
+  "This conversation is archived and excluded from narrative memory retrieval. Restore it to continue chatting or recover history.":
+    "Esta conversación está archivada y excluida de la memoria narrativa. Restáurala para seguir conversando o recuperar su historial.",
+  "Previous AI generation was interrupted": "La generación de IA anterior quedó interrumpida",
+  "Last AI generation did not complete": "La última generación de IA no se completó",
+  "The previous reply stopped before completing. Any saved fragment remains preserved in the thread.":
+    "La respuesta anterior se detuvo antes de finalizar. Todo fragmento guardado permanece conservado en el hilo.",
+  "Retry AI reply": "Reintentar respuesta IA",
+  "Load older messages ({remaining} remaining)":
+    "Cargar mensajes anteriores ({remaining} restantes)",
+  "Waiting for reply": "Esperando respuesta",
+  "Streaming reply": "Transmitiendo respuesta",
+  "Contacting active AI provider…": "Contactando al proveedor de IA activo…",
+  "Jump to latest": "Ir al último",
+  Collapse: "Contraer",
+  "Show proposals": "Mostrar propuestas",
+  "Model {model} uses layered character, world, canon and non-canon narrative memory. Proposed canon edits stay pending until you confirm them.":
+    "El modelo {model} usa capas de personaje, mundo, canon y memoria narrativa no canónica. Los cambios propuestos de canon quedan pendientes hasta que los confirmes.",
+  "Manual roleplay writing remains available. Configure an AI provider in Settings → AI to enable AI-assisted replies.":
+    "La escritura manual de rol sigue disponible. Configura un proveedor de IA en Configuración → IA para activar respuestas asistidas por IA.",
+  "Enter sends manually · Shift+Enter inserts a new line · Ctrl+Enter sends and requests AI reply.":
+    "Enter envía manualmente · Shift+Enter inserta nueva línea · Ctrl+Enter envía y solicita respuesta IA.",
+  "Cancel generation": "Cancelar generación",
+  "Conversation restored": "Conversación restaurada",
+  "Restore failed": "No se pudo restaurar",
+  "Conversation deleted": "Conversación eliminada",
+  "Persistent roleplay conversations bound to a world, a character and an optional story. Write manually at any time; AI replies stream when supported and use layered non-canon memory alongside confirmed canon.":
+    "Conversaciones de rol persistentes ligadas a un mundo, un personaje y una historia opcional. Escribe manualmente en cualquier momento; las respuestas de IA transmiten en tiempo real cuando es compatible y usan memoria no canónica junto al canon confirmado.",
+  "Show archived conversations": "Mostrar conversaciones archivadas",
+  "Restore conversation {title}": "Restaurar conversación {title}",
+  "Delete conversation": "Eliminar conversación",
+  "Deleting permanently removes this conversation along with its messages, generation records, narrative memory summary and canon proposals.":
+    "Eliminar borra permanentemente esta conversación junto con sus mensajes, registros de generación, resumen de memoria narrativa y propuestas de canon.",
+  "Delete permanently": "Eliminar permanentemente",
+  "Delete {title}? This action cannot be undone.":
+    "¿Eliminar {title}? Esta acción no se puede deshacer.",
 };

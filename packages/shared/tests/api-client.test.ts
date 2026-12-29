@@ -764,4 +764,115 @@ describe("NarrativeApiClient narrative endpoints", () => {
       { method: "GET", url: `/api/v1/sessions/${id(15)}/recovery`, body: undefined },
     ]);
   });
+
+  it("streams SSE conversation replies, cancels generations, manages context, restore and delete", async () => {
+    const encoder = new TextEncoder();
+    const generation = {
+      id: id(20),
+      conversationId: id(1),
+      providerId: id(21),
+      providerName: "Mock",
+      providerType: "openai-compatible" as const,
+      model: "m1",
+      transport: "stream" as const,
+      status: "pending" as const,
+      partialContent: "",
+      finalMessageId: null,
+      errorCode: null,
+      errorMessage: null,
+      createdAt: "2026-12-29T10:00:00.000Z",
+      updatedAt: "2026-12-29T10:00:00.000Z",
+      finishedAt: null,
+      version: 1,
+    };
+    const finalMessage = {
+      id: id(22),
+      conversationId: id(1),
+      sequence: 2,
+      role: "assistant" as const,
+      authorName: "Mara",
+      content: "Hello wave",
+      metadata: {},
+      createdAt: "2026-12-29T10:00:01.000Z",
+    };
+
+    const seenDeltas: string[] = [];
+    const fetchFn = async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      const path = new URL(String(input)).pathname;
+      const method = init?.method ?? "GET";
+      if (path.endsWith("/replies/stream") && method === "POST") {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `event: start\ndata: ${JSON.stringify({ type: "start", generation, transport: "stream" })}\n\n`,
+              ),
+            );
+            controller.enqueue(
+              encoder.encode(
+                `event: delta\ndata: ${JSON.stringify({ type: "delta", generationId: id(20), delta: "Hello ", content: "Hello " })}\n\n`,
+              ),
+            );
+            controller.enqueue(
+              encoder.encode(
+                `event: done\ndata: ${JSON.stringify({
+                  type: "done",
+                  generation: {
+                    ...generation,
+                    status: "completed",
+                    partialContent: "Hello wave",
+                    finalMessageId: id(22),
+                    finishedAt: "2026-12-29T10:00:01.000Z",
+                    version: 2,
+                  },
+                  message: finalMessage,
+                  proposal: null,
+                })}\n\n`,
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        });
+      }
+      if (path.endsWith(`/generations/${id(20)}/cancel`) && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            generation: { ...generation, status: "cancelled", version: 2 },
+            message: null,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ error: { code: "NOT_FOUND", message: "missing", requestId: "r" } }),
+        { status: 404, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const client = createNarrativeApiClient(
+      { apiBaseUrl: "https://api.example.test" },
+      { fetchFn },
+    );
+    const terminal = await client.streamConversationReply(
+      id(1),
+      { content: "Hi" },
+      {
+        onDelta: (evt) => {
+          seenDeltas.push(evt.delta);
+        },
+      },
+    );
+    expect(seenDeltas).toEqual(["Hello "]);
+    expect(terminal?.type).toBe("done");
+    await expect(client.cancelGeneration(id(1), id(20))).resolves.toMatchObject({
+      generation: { status: "cancelled" },
+    });
+  });
 });

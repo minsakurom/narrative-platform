@@ -21,12 +21,12 @@ import {
 
 describe("character portrait helpers", () => {
   it("accepts only safe image URLs for portraits", () => {
-    expect(characterPortraitUrl({ metadata: { portraitUrl: "https://cdn.example.test/a.png" } })).toBe(
-      "https://cdn.example.test/a.png",
-    );
-    expect(characterPortraitUrl({ metadata: { portraitUrl: "http://localhost:8000/a.webp" } })).toBe(
-      "http://localhost:8000/a.webp",
-    );
+    expect(
+      characterPortraitUrl({ metadata: { portraitUrl: "https://cdn.example.test/a.png" } }),
+    ).toBe("https://cdn.example.test/a.png");
+    expect(
+      characterPortraitUrl({ metadata: { portraitUrl: "http://localhost:8000/a.webp" } }),
+    ).toBe("http://localhost:8000/a.webp");
     expect(characterPortraitUrl({ metadata: { portraitUrl: "/assets/kaladin.jpg" } })).toBe(
       "/assets/kaladin.jpg",
     );
@@ -93,7 +93,10 @@ describe("character portrait helpers", () => {
 
     const fallback = renderToStaticMarkup(
       createElement(CharacterPortrait, {
-        character: { name: "Kaladin Stormblessed", metadata: { portraitUrl: "javascript:alert(1)" } },
+        character: {
+          name: "Kaladin Stormblessed",
+          metadata: { portraitUrl: "javascript:alert(1)" },
+        },
         size: "lg",
       }),
     );
@@ -166,36 +169,96 @@ describe("AI provider form validation", () => {
         baseUrl: "http://127.0.0.1:11434/v1",
         model: "llama3.2",
         temperature: 0.7,
+        topP: null,
         maxTokens: null,
+        contextWindow: null,
       },
     });
 
-    const min = validateProviderForm({ ...base, temperature: "0", maxTokens: "64" });
+    const min = validateProviderForm({
+      ...base,
+      temperature: "0",
+      topP: "0",
+      maxTokens: "64",
+      contextWindow: "256",
+    });
     expect(min.ok && min.value.temperature).toBe(0);
+    expect(min.ok && min.value.topP).toBe(0);
     expect(min.ok && min.value.maxTokens).toBe(64);
+    expect(min.ok && min.value.contextWindow).toBe(256);
 
-    const max = validateProviderForm({ ...base, temperature: "2", maxTokens: "32768" });
+    const max = validateProviderForm({
+      ...base,
+      temperature: "2",
+      topP: "1",
+      maxTokens: "32768",
+      contextWindow: "128000",
+    });
     expect(max.ok && max.value.temperature).toBe(2);
+    expect(max.ok && max.value.topP).toBe(1);
     expect(max.ok && max.value.maxTokens).toBe(32768);
+    expect(max.ok && max.value.contextWindow).toBe(128000);
   });
 
-  it("rejects invalid names, URLs, models, temperature and max tokens", () => {
+  it("rejects invalid names, URLs, models, temperature, topP, max tokens and context window", () => {
     const cases: Array<[ProviderFormValues, string]> = [
       [{ ...base, name: "   " }, "A provider name is required."],
-      [{ ...base, baseUrl: "ftp://example.test/v1" }, "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment."],
-      [{ ...base, baseUrl: "https://user:pass@example.test/v1" }, "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment."],
-      [{ ...base, baseUrl: "https://example.test/v1?x=1" }, "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment."],
-      [{ ...base, baseUrl: "https://example.test/v1#frag" }, "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment."],
-      [{ ...base, baseUrl: "/relative" }, "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment."],
+      [
+        { ...base, baseUrl: "ftp://example.test/v1" },
+        "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment.",
+      ],
+      [
+        { ...base, baseUrl: "https://user:pass@example.test/v1" },
+        "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment.",
+      ],
+      [
+        { ...base, baseUrl: "https://example.test/v1?x=1" },
+        "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment.",
+      ],
+      [
+        { ...base, baseUrl: "https://example.test/v1#frag" },
+        "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment.",
+      ],
+      [
+        { ...base, baseUrl: "/relative" },
+        "The base URL must be a valid http(s) URL without embedded credentials, query string or fragment.",
+      ],
       [{ ...base, model: "  " }, "A model is required."],
       [{ ...base, temperature: "" }, "Temperature must be a number between 0 and 2."],
       [{ ...base, temperature: "abc" }, "Temperature must be a number between 0 and 2."],
       [{ ...base, temperature: "-0.1" }, "Temperature must be a number between 0 and 2."],
       [{ ...base, temperature: "2.1" }, "Temperature must be a number between 0 and 2."],
-      [{ ...base, maxTokens: "63" }, "Max tokens must be an integer between 64 and 32768, or blank for no limit."],
-      [{ ...base, maxTokens: "32769" }, "Max tokens must be an integer between 64 and 32768, or blank for no limit."],
-      [{ ...base, maxTokens: "128.5" }, "Max tokens must be an integer between 64 and 32768, or blank for no limit."],
-      [{ ...base, maxTokens: "abc" }, "Max tokens must be an integer between 64 and 32768, or blank for no limit."],
+      [{ ...base, topP: "-0.1" }, "Top P must be a number between 0 and 1, or blank."],
+      [{ ...base, topP: "1.1" }, "Top P must be a number between 0 and 1, or blank."],
+      [{ ...base, topP: "abc" }, "Top P must be a number between 0 and 1, or blank."],
+      [
+        { ...base, maxTokens: "63" },
+        "Max tokens must be an integer between 64 and 32768, or blank for no limit.",
+      ],
+      [
+        { ...base, maxTokens: "32769" },
+        "Max tokens must be an integer between 64 and 32768, or blank for no limit.",
+      ],
+      [
+        { ...base, maxTokens: "128.5" },
+        "Max tokens must be an integer between 64 and 32768, or blank for no limit.",
+      ],
+      [
+        { ...base, maxTokens: "abc" },
+        "Max tokens must be an integer between 64 and 32768, or blank for no limit.",
+      ],
+      [
+        { ...base, contextWindow: "255" },
+        "Context window must be an integer between 256 and 10000000, or blank for the default budget.",
+      ],
+      [
+        { ...base, contextWindow: "8192.5" },
+        "Context window must be an integer between 256 and 10000000, or blank for the default budget.",
+      ],
+      [
+        { ...base, contextWindow: "abc" },
+        "Context window must be an integer between 256 and 10000000, or blank for the default budget.",
+      ],
     ];
     for (const [values, errorKey] of cases) {
       expect(validateProviderForm(values), JSON.stringify(values)).toEqual({ ok: false, errorKey });

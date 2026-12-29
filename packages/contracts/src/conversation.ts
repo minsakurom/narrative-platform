@@ -1,13 +1,16 @@
-import {
+﻿import {
   CANON_CHANGE_KINDS,
   CANON_PROPOSAL_STATUSES,
   CONVERSATION_STATUSES,
+  GENERATION_STATUSES,
   MAX_AUTHOR_NAME_LENGTH,
   MAX_CANON_PROPOSAL_CHANGES,
   MAX_CANON_SUMMARY_LENGTH,
   MAX_CONVERSATION_TITLE_LENGTH,
+  MAX_MEMORY_CONTENT_LENGTH,
   MAX_MESSAGE_CONTENT_LENGTH,
   MAX_SCENE_LENGTH,
+  MEMORY_KINDS,
   MESSAGE_ROLES,
 } from "@narrative/domain/values";
 import { z } from "zod";
@@ -24,11 +27,14 @@ import {
   versionSchema,
 } from "./primitives.js";
 import { API_PREFIX } from "./constants.js";
+import { aiProviderCapabilitiesSchema, aiProviderTypeSchema } from "./ai-provider.js";
 
 export {
   CANON_CHANGE_KINDS,
   CANON_PROPOSAL_STATUSES,
   CONVERSATION_STATUSES,
+  GENERATION_STATUSES,
+  MEMORY_KINDS,
   MESSAGE_ROLES,
 } from "@narrative/domain/values";
 
@@ -43,6 +49,12 @@ export type CanonProposalStatusDto = z.infer<typeof canonProposalStatusSchema>;
 
 export const canonChangeKindSchema = z.enum(CANON_CHANGE_KINDS);
 export type CanonChangeKindDto = z.infer<typeof canonChangeKindSchema>;
+
+export const generationStatusSchema = z.enum(GENERATION_STATUSES);
+export type GenerationStatusDto = z.infer<typeof generationStatusSchema>;
+
+export const memoryKindSchema = z.enum(MEMORY_KINDS);
+export type MemoryKindDto = z.infer<typeof memoryKindSchema>;
 
 export const conversationTitleSchema = z.string().trim().min(1).max(MAX_CONVERSATION_TITLE_LENGTH);
 export const sceneSchema = z.string().max(MAX_SCENE_LENGTH);
@@ -242,6 +254,198 @@ export const aiStatusResponseSchema = z.strictObject({
 
 export type AiStatusResponse = z.infer<typeof aiStatusResponseSchema>;
 
+export const aiGenerationSchema = z.strictObject({
+  id: entityIdSchema,
+  conversationId: entityIdSchema,
+  providerId: entityIdSchema.nullable(),
+  providerName: z.string().max(120).nullable(),
+  providerType: aiProviderTypeSchema.nullable(),
+  model: z.string().min(1).max(200),
+  transport: z.enum(["stream", "non_stream"]),
+  status: generationStatusSchema,
+  partialContent: z.string().max(MAX_MEMORY_CONTENT_LENGTH * 4),
+  finalMessageId: entityIdSchema.nullable(),
+  errorCode: z.string().max(500).nullable(),
+  errorMessage: z.string().max(500).nullable(),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+  finishedAt: timestampSchema.nullable(),
+  version: versionSchema,
+});
+
+export type AiGenerationDto = z.infer<typeof aiGenerationSchema>;
+
+export const aiGenerationListQuerySchema = paginationQuerySchema;
+export type AiGenerationListQuery = z.infer<typeof aiGenerationListQuerySchema>;
+
+export const aiGenerationListResponseSchema = createPaginatedResponseSchema(aiGenerationSchema);
+export type AiGenerationListResponse = z.infer<typeof aiGenerationListResponseSchema>;
+
+export const cancelGenerationResponseSchema = z.strictObject({
+  generation: aiGenerationSchema,
+  message: messageSchema.nullable(),
+});
+export type CancelGenerationResponse = z.infer<typeof cancelGenerationResponseSchema>;
+
+export const narrativeMemorySchema = z.strictObject({
+  id: entityIdSchema,
+  conversationId: entityIdSchema,
+  conversationTitle: z.string().min(1),
+  worldId: entityIdSchema,
+  characterId: entityIdSchema,
+  kind: memoryKindSchema,
+  content: z.string().min(1).max(MAX_MEMORY_CONTENT_LENGTH),
+  keywords: z.array(z.string().max(64)),
+  coveredFromSequence: z.number().int().min(1),
+  coveredToSequence: z.number().int().min(1),
+  messageCount: z.number().int().min(1),
+  createdAt: timestampSchema,
+  updatedAt: timestampSchema,
+  version: versionSchema,
+  source: z.enum(["current", "other_conversation"]),
+  nonCanon: z.literal(true),
+});
+
+export type NarrativeMemoryDto = z.infer<typeof narrativeMemorySchema>;
+
+export const narrativeContextSchema = z.strictObject({
+  conversationId: entityIdSchema,
+  generatedAt: timestampSchema,
+  layers: z.strictObject({
+    characterIdentity: z.strictObject({
+      characterId: entityIdSchema,
+      name: z.string(),
+      description: z.string(),
+      personality: jsonObjectSchema,
+      currentState: jsonObjectSchema,
+    }),
+    universe: z.strictObject({
+      universeId: entityIdSchema,
+      name: z.string(),
+      description: z.string(),
+    }),
+    world: z.strictObject({
+      worldId: entityIdSchema,
+      name: z.string(),
+      description: z.string(),
+      canonVersion: z.number().int().min(1),
+      worldConfiguration: jsonObjectSchema,
+    }),
+    confirmedCanon: z.strictObject({
+      worldDescription: z.string(),
+      characterDescription: z.string(),
+      characterStatus: z.string().nullable(),
+      storyDescription: z.string().nullable(),
+      confirmedProposals: z.array(
+        z.strictObject({
+          id: entityIdSchema,
+          summary: z.string(),
+          changes: z.array(canonChangeSchema),
+          resolvedAt: timestampSchema,
+        }),
+      ),
+    }),
+    currentStoryScene: z.strictObject({
+      conversationTitle: z.string(),
+      scene: z.string(),
+      story: z
+        .strictObject({
+          id: entityIdSchema,
+          name: z.string(),
+          description: z.string(),
+          status: z.string(),
+        })
+        .nullable(),
+    }),
+    relevantRelationships: z.array(
+      z.strictObject({
+        id: entityIdSchema,
+        relationshipType: z.string(),
+        sourceEntityType: z.string(),
+        sourceEntityId: entityIdSchema,
+        targetEntityType: z.string(),
+        targetEntityId: entityIdSchema,
+        directed: z.boolean(),
+        attributes: jsonObjectSchema,
+      }),
+    ),
+    narrativeMemory: z.strictObject({
+      currentSummary: narrativeMemorySchema.nullable(),
+      retrieved: z.array(narrativeMemorySchema),
+      policy: z.string(),
+    }),
+    recentHistory: z.array(messageSchema),
+  }),
+  budget: z.strictObject({
+    contextWindow: z.number().int().min(1).nullable(),
+    estimatedTokens: z.number().int().min(0),
+    recentMessageCount: z.number().int().min(0),
+    summarizedMessageCount: z.number().int().min(0),
+    summaryCoveredThroughSequence: z.number().int().min(1).nullable(),
+  }),
+  provider: z.strictObject({
+    configured: z.boolean(),
+    providerId: entityIdSchema.nullable(),
+    providerName: z.string().nullable(),
+    providerType: aiProviderTypeSchema.nullable(),
+    model: z.string().nullable(),
+    source: z.enum(["stored", "environment"]).nullable(),
+    capabilities: aiProviderCapabilitiesSchema.nullable(),
+  }),
+});
+
+export type NarrativeContextDto = z.infer<typeof narrativeContextSchema>;
+
+export const replyStreamRequestSchema = z.strictObject({
+  content: messageContentSchema.optional(),
+});
+
+export type ReplyStreamRequest = z.infer<typeof replyStreamRequestSchema>;
+
+export const replyStreamStartEventSchema = z.strictObject({
+  type: z.literal("start"),
+  generation: aiGenerationSchema,
+  transport: z.enum(["stream", "non_stream"]),
+});
+
+export const replyStreamDeltaEventSchema = z.strictObject({
+  type: z.literal("delta"),
+  generationId: entityIdSchema,
+  delta: z.string(),
+  content: z.string(),
+});
+
+export const replyStreamDoneEventSchema = z.strictObject({
+  type: z.literal("done"),
+  generation: aiGenerationSchema,
+  message: messageSchema,
+  proposal: canonProposalSchema.nullable(),
+});
+
+export const replyStreamCancelledEventSchema = z.strictObject({
+  type: z.literal("cancelled"),
+  generation: aiGenerationSchema,
+  message: messageSchema.nullable(),
+});
+
+export const replyStreamErrorEventSchema = z.strictObject({
+  type: z.literal("error"),
+  generationId: entityIdSchema.nullable(),
+  code: z.string(),
+  message: z.string(),
+  reason: z.string().nullable(),
+});
+
+export const replyStreamEventSchema = z.discriminatedUnion("type", [
+  replyStreamStartEventSchema,
+  replyStreamDeltaEventSchema,
+  replyStreamDoneEventSchema,
+  replyStreamCancelledEventSchema,
+  replyStreamErrorEventSchema,
+]);
+
+export type ReplyStreamEvent = z.infer<typeof replyStreamEventSchema>;
+
 export { nameSchema as conversationNameSchema };
 
 export function conversationMessagesRoute(conversationId: string): string {
@@ -252,8 +456,35 @@ export function conversationReplyRoute(conversationId: string): string {
   return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/replies`;
 }
 
+export function conversationReplyStreamRoute(conversationId: string): string {
+  return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/replies/stream`;
+}
+
 export function conversationProposalsRoute(conversationId: string): string {
   return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/proposals`;
+}
+
+export function conversationArchiveRoute(conversationId: string): string {
+  return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/archive`;
+}
+
+export function conversationRestoreRoute(conversationId: string): string {
+  return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/restore`;
+}
+
+export function conversationContextRoute(conversationId: string): string {
+  return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/context`;
+}
+
+export function conversationGenerationsRoute(conversationId: string): string {
+  return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/generations`;
+}
+
+export function conversationCancelGenerationRoute(
+  conversationId: string,
+  generationId: string,
+): string {
+  return `${conversationGenerationsRoute(conversationId)}/${encodeURIComponent(generationId)}/cancel`;
 }
 
 export function canonProposalConfirmRoute(proposalId: string): string {

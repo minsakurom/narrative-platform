@@ -74,8 +74,7 @@ export function CharactersView({ section }: { readonly section: string }) {
         : [],
     [characters.state],
   );
-  const charactersTotal =
-    characters.state.status === "success" ? characters.state.data.total : 0;
+  const charactersTotal = characters.state.status === "success" ? characters.state.data.total : 0;
   const charactersHasMore =
     characters.state.status === "success" ? characters.state.data.hasMore : false;
   const loadedCharacterCount =
@@ -143,22 +142,18 @@ export function CharactersView({ section }: { readonly section: string }) {
             </div>
           </div>
           <p className="muted">
-            {focused.description.length > 0
-              ? focused.description
-              : t("No description recorded.")}
+            {focused.description.length > 0 ? focused.description : t("No description recorded.")}
           </p>
           <dl className="detail-list">
-            <DetailRow label="World">{worldNames.get(focused.worldId) ?? t("Unknown world")}</DetailRow>
+            <DetailRow label="World">
+              {worldNames.get(focused.worldId) ?? t("Unknown world")}
+            </DetailRow>
             <DetailRow label="State">{focused.currentState.status}</DetailRow>
             <DetailRow label="Context">{characterContextLine(focused)}</DetailRow>
             <DetailRow label="Traits">
-              {focused.personality.traits.length > 0
-                ? focused.personality.traits.join(", ")
-                : "—"}
+              {focused.personality.traits.length > 0 ? focused.personality.traits.join(", ") : "—"}
             </DetailRow>
-            <DetailRow label="Temperament">
-              {focused.personality.temperament ?? "—"}
-            </DetailRow>
+            <DetailRow label="Temperament">{focused.personality.temperament ?? "—"}</DetailRow>
             <DetailRow label="Version" mono>
               v{focused.version}
             </DetailRow>

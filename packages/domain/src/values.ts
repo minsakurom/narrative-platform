@@ -171,3 +171,26 @@ export const MIN_AI_TEMPERATURE = 0;
 export const MAX_AI_TEMPERATURE = 2;
 export const MIN_AI_MAX_TOKENS = 64;
 export const MAX_AI_MAX_TOKENS = 32_768;
+export const MIN_AI_TOP_P = 0;
+export const MAX_AI_TOP_P = 1;
+export const MIN_AI_CONTEXT_WINDOW = 256;
+export const MAX_AI_CONTEXT_WINDOW = 10_000_000;
+export const MAX_AI_TEST_MESSAGE_LENGTH = 500;
+export const MAX_AI_DISCOVERED_MODELS = 500;
+
+/** Lifecycle of one AI reply generation (streaming or non-streaming). */
+export const GENERATION_STATUSES = [
+  "pending",
+  "streaming",
+  "completed",
+  "cancelled",
+  "failed",
+  "interrupted",
+] as const;
+export type GenerationStatus = (typeof GENERATION_STATUSES)[number];
+
+export const MEMORY_KINDS = ["conversation_summary"] as const;
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
+export const MAX_MEMORY_CONTENT_LENGTH = 6_000;
+export const MAX_MEMORY_KEYWORDS = 64;
+export const MAX_MEMORY_KEYWORD_LENGTH = 64;

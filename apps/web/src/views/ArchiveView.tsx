@@ -689,7 +689,10 @@ function LibrarySection({ onSelect }: { readonly onSelect: (record: LibraryRecor
       ) : null}
       {data !== null && anyRecords ? (
         <>
-          <section className="settings-card archive-preservation" data-testid="archive-preservation">
+          <section
+            className="settings-card archive-preservation"
+            data-testid="archive-preservation"
+          >
             <div className="settings-card__head">
               <div>
                 <p className="eyebrow">{t("Preservation snapshot")}</p>

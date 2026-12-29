@@ -1,9 +1,12 @@
-import {
+﻿import {
   AI_PROVIDER_TYPES,
-  MAX_AI_MAX_TOKENS,
+  MAX_AI_CONTEXT_WINDOW,
   MAX_AI_TEMPERATURE,
+  MAX_AI_TOP_P,
+  MIN_AI_CONTEXT_WINDOW,
   MIN_AI_MAX_TOKENS,
   MIN_AI_TEMPERATURE,
+  MIN_AI_TOP_P,
 } from "@narrative/domain/values";
 import { z } from "zod";
 import {
@@ -22,8 +25,30 @@ const baseUrlSchema = z.string().trim().min(1).max(2000);
 const modelNameSchema = z.string().trim().min(1).max(200);
 const apiKeySchema = z.string().max(4096).nullable();
 const temperatureSchema = z.number().min(MIN_AI_TEMPERATURE).max(MAX_AI_TEMPERATURE);
-const maxTokensSchema = z.number().int().min(MIN_AI_MAX_TOKENS).max(MAX_AI_MAX_TOKENS).nullable();
+const maxTokensSchema = z.number().int().min(MIN_AI_MAX_TOKENS).max(32768).nullable();
+const topPSchema = z.number().min(MIN_AI_TOP_P).max(MAX_AI_TOP_P).nullable();
+const contextWindowSchema = z
+  .number()
+  .int()
+  .min(MIN_AI_CONTEXT_WINDOW)
+  .max(MAX_AI_CONTEXT_WINDOW)
+  .nullable();
 
+export const aiProviderCapabilitiesSchema = z.strictObject({
+  streaming: z.boolean(),
+  temperature: z.boolean(),
+  topP: z.boolean(),
+  maxTokens: z.boolean(),
+  modelDiscovery: z.boolean(),
+  probedAt: timestampSchema.nullable(),
+});
+
+export type AiProviderCapabilitiesDto = z.infer<typeof aiProviderCapabilitiesSchema>;
+
+/**
+ * Public provider DTO. New 2.1 fields are optional and omitted when they carry
+ * their legacy default so 2.0 payload shapes stay valid.
+ */
 export const aiProviderSchema = z.strictObject({
   id: entityIdSchema,
   name: providerNameSchema,
@@ -33,6 +58,14 @@ export const aiProviderSchema = z.strictObject({
   model: modelNameSchema,
   temperature: temperatureSchema,
   maxTokens: maxTokensSchema,
+  topP: topPSchema.optional(),
+  contextWindow: contextWindowSchema.optional(),
+  capabilities: aiProviderCapabilitiesSchema.optional(),
+  lastTestedAt: timestampSchema.nullable().optional(),
+  lastTestStatus: z.enum(["ok", "failed"]).nullable().optional(),
+  lastTestMessage: z.string().nullable().optional(),
+  lastTestLatencyMs: z.number().int().min(0).nullable().optional(),
+  discoveredModels: z.array(z.string()).optional(),
   isActive: z.boolean(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
@@ -49,6 +82,8 @@ export const createAiProviderRequestSchema = z.strictObject({
   model: modelNameSchema,
   temperature: temperatureSchema.optional(),
   maxTokens: maxTokensSchema.optional(),
+  topP: topPSchema.optional(),
+  contextWindow: contextWindowSchema.optional(),
 });
 
 export type CreateAiProviderRequest = z.infer<typeof createAiProviderRequestSchema>;
@@ -62,6 +97,8 @@ export const updateAiProviderRequestSchema = z
     model: modelNameSchema.optional(),
     temperature: temperatureSchema.optional(),
     maxTokens: maxTokensSchema.optional(),
+    topP: topPSchema.optional(),
+    contextWindow: contextWindowSchema.optional(),
     expectedVersion: expectedVersionSchema,
   })
   .refine(
@@ -72,7 +109,9 @@ export const updateAiProviderRequestSchema = z
       value.apiKey !== undefined ||
       value.model !== undefined ||
       value.temperature !== undefined ||
-      value.maxTokens !== undefined,
+      value.maxTokens !== undefined ||
+      value.topP !== undefined ||
+      value.contextWindow !== undefined,
     { message: "At least one provider field must be provided" },
   );
 
@@ -90,9 +129,16 @@ export const aiProviderTestResponseSchema = z.strictObject({
   models: z.array(z.string()),
   message: z.string(),
   latencyMs: z.number().int().min(0).nullable(),
+  capabilities: aiProviderCapabilitiesSchema.optional(),
 });
 
 export type AiProviderTestResponse = z.infer<typeof aiProviderTestResponseSchema>;
+
+export const aiProviderTestRequestSchema = z.strictObject({
+  probeCapabilities: z.boolean().optional(),
+});
+
+export type AiProviderTestRequest = z.infer<typeof aiProviderTestRequestSchema>;
 
 export const aiProviderModelsResponseSchema = z.strictObject({
   models: z.array(z.string()),

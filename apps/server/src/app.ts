@@ -22,6 +22,7 @@ import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import type { ServerConfig, StorageConfig } from "./config.js";
 import { createAiProvider, type AiProvider } from "./ai.js";
 import { isServiceUnavailableError } from "./errors.js";
+import { ActiveGenerationRegistry } from "./generation-registry.js";
 import { registerAiProviderRoutes } from "./routes/ai-providers.js";
 import { registerConversationRoutes } from "./routes/conversations.js";
 import { registerDomainRoutes } from "./routes/domain.js";
@@ -270,8 +271,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
         storage,
         ...(options.aiFetch !== undefined ? { fetchFn: options.aiFetch } : {}),
       });
+    // Any generation still pending/streaming from a previous process can no
+    // longer advance; mark it interrupted while preserving its partial text.
+    try {
+      await storage.repositories.generations.markActiveInterrupted();
+    } catch (error) {
+      app.log.warn({ err: error }, "Unable to recover interrupted AI generations");
+    }
+    const generationRegistry = new ActiveGenerationRegistry();
     registerDomainRoutes(app, storage.repositories);
-    registerConversationRoutes(app, storage, ai);
+    registerConversationRoutes(app, storage, ai, generationRegistry);
     registerAiProviderRoutes(app, storage, ai);
     registerRuntimeRoutes(app, runtime);
 

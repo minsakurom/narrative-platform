@@ -7,6 +7,14 @@ import {
   archiveUniverse,
   archiveWorld,
   assertCharacterLocationInWorld,
+  createAiGeneration,
+  createNarrativeMemory,
+  finalizeAiGeneration,
+  recordAiProviderModels,
+  recordAiProviderProbe,
+  restoreConversation,
+  updateAiGenerationProgress,
+  updateNarrativeMemory,
   assertConversationActive,
   assertEventRelatedEntityInWorld,
   assertEventSessionMatchesWorld,
@@ -40,6 +48,7 @@ import {
   updateUniverse,
   updateWorld,
   validateLocationHierarchy,
+  type AiGeneration,
   type CanonChange,
   type Clock,
   type EntityType,
@@ -56,7 +65,9 @@ import {
   type ConversationRepository,
   type EventRepository,
   type LocationRepository,
+  type AiGenerationRepository,
   type MessageRepository,
+  type NarrativeMemoryRepository,
   type Paginated,
   type RelationshipRepository,
   type SessionRepository,
@@ -68,6 +79,7 @@ import {
 import { capture, domainError } from "../result.js";
 import { computeRelationshipCanonicalKey } from "../shared/canonical.js";
 import {
+  mapAiGenerationRow,
   mapAiProviderRow,
   mapCanonProposalRow,
   mapCharacterRow,
@@ -75,6 +87,7 @@ import {
   mapEventRow,
   mapLocationRow,
   mapMessageRow,
+  mapNarrativeMemoryRow,
   mapRelationshipRow,
   mapSessionRow,
   mapStoryRow,
@@ -83,6 +96,7 @@ import {
 } from "../shared/mappers.js";
 import type { SqliteDrizzleDatabase } from "./client.js";
 import {
+  aiGenerationsTable,
   aiProvidersTable,
   canonProposalsTable,
   charactersTable,
@@ -90,6 +104,7 @@ import {
   eventsTable,
   locationsTable,
   messagesTable,
+  narrativeMemoriesTable,
   relationshipsTable,
   sessionsTable,
   storiesTable,
@@ -1582,6 +1597,49 @@ export function createSqliteRepositories(
           return archived;
         }),
       ),
+
+    restore: (id) =>
+      capture("Conversation", () =>
+        runTx(() => {
+          const current = requireConversationRow(id);
+          const restored = restoreConversation(current, clock);
+          if (restored === current) {
+            return current;
+          }
+          const changed = db
+            .update(conversationsTable)
+            .set({
+              status: restored.status,
+              archivedAt: restored.archivedAt,
+              modifiedAt: restored.modifiedAt,
+              version: restored.version,
+            })
+            .where(
+              and(eq(conversationsTable.id, id), eq(conversationsTable.version, current.version)),
+            )
+            .returning({ id: conversationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Conversation ${id} was modified concurrently`);
+          }
+          return restored;
+        }),
+      ),
+
+    remove: (id) =>
+      capture("Conversation", () =>
+        runTx(() => {
+          const current = requireConversationRow(id);
+          db.delete(canonProposalsTable).where(eq(canonProposalsTable.conversationId, id)).run();
+          db.delete(aiGenerationsTable).where(eq(aiGenerationsTable.conversationId, id)).run();
+          db.delete(narrativeMemoriesTable)
+            .where(eq(narrativeMemoriesTable.conversationId, id))
+            .run();
+          db.delete(messagesTable).where(eq(messagesTable.conversationId, id)).run();
+          db.delete(conversationsTable).where(eq(conversationsTable.id, id)).run();
+          return current;
+        }),
+      ),
   };
 
   const messages: MessageRepository = {
@@ -1922,7 +1980,10 @@ export function createSqliteRepositories(
         runTx(() => {
           const entity = createAiProvider(input, clock);
           if (entity.isActive) {
-            db.update(aiProvidersTable).set({ isActive: 0 }).where(eq(aiProvidersTable.isActive, 1)).run();
+            db.update(aiProvidersTable)
+              .set({ isActive: 0 })
+              .where(eq(aiProvidersTable.isActive, 1))
+              .run();
           }
           db.insert(aiProvidersTable)
             .values({
@@ -1934,6 +1995,14 @@ export function createSqliteRepositories(
               model: entity.model,
               temperature: entity.temperature,
               maxTokens: entity.maxTokens,
+              topP: entity.topP,
+              contextWindow: entity.contextWindow,
+              capabilitiesJson: JSON.stringify(entity.capabilities),
+              lastTestedAt: entity.lastTestedAt,
+              lastTestStatus: entity.lastTestStatus,
+              lastTestMessage: entity.lastTestMessage,
+              lastTestLatencyMs: entity.lastTestLatencyMs,
+              discoveredModelsJson: JSON.stringify(entity.discoveredModels),
               isActive: entity.isActive ? 1 : 0,
               createdAt: entity.createdAt,
               updatedAt: entity.updatedAt,
@@ -1977,13 +2046,19 @@ export function createSqliteRepositories(
               model: updated.model,
               temperature: updated.temperature,
               maxTokens: updated.maxTokens,
+              topP: updated.topP,
+              contextWindow: updated.contextWindow,
+              capabilitiesJson: JSON.stringify(updated.capabilities),
+              lastTestedAt: updated.lastTestedAt,
+              lastTestStatus: updated.lastTestStatus,
+              lastTestMessage: updated.lastTestMessage,
+              lastTestLatencyMs: updated.lastTestLatencyMs,
+              discoveredModelsJson: JSON.stringify(updated.discoveredModels),
               isActive: updated.isActive ? 1 : 0,
               updatedAt: updated.updatedAt,
               version: updated.version,
             })
-            .where(
-              and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)),
-            )
+            .where(and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)))
             .returning({ id: aiProvidersTable.id })
             .all();
           if (changed.length === 0) {
@@ -2011,13 +2086,16 @@ export function createSqliteRepositories(
             .set({ isActive: 0 })
             .where(and(eq(aiProvidersTable.isActive, 1), sql`${aiProvidersTable.id} <> ${id}`))
             .run();
-          const updated = { ...current, isActive: true, updatedAt: now, version: current.version + 1 };
+          const updated = {
+            ...current,
+            isActive: true,
+            updatedAt: now,
+            version: current.version + 1,
+          };
           const changed = db
             .update(aiProvidersTable)
             .set({ isActive: 1, updatedAt: updated.updatedAt, version: updated.version })
-            .where(
-              and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)),
-            )
+            .where(and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)))
             .returning({ id: aiProvidersTable.id })
             .all();
           if (changed.length === 0) {
@@ -2038,6 +2116,423 @@ export function createSqliteRepositories(
           .get();
         return row === undefined ? null : mapAiProviderRow(row);
       }),
+
+    recordProbe: (id, record) =>
+      capture("AiProvider", () =>
+        runTx(() => {
+          const current = requireAiProviderRow(id);
+          const updated = recordAiProviderProbe(current, record, clock);
+          const changed = db
+            .update(aiProvidersTable)
+            .set({
+              capabilitiesJson: JSON.stringify(updated.capabilities),
+              lastTestedAt: updated.lastTestedAt,
+              lastTestStatus: updated.lastTestStatus,
+              lastTestMessage: updated.lastTestMessage,
+              lastTestLatencyMs: updated.lastTestLatencyMs,
+              discoveredModelsJson: JSON.stringify(updated.discoveredModels),
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)))
+            .returning({ id: aiProvidersTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    recordModels: (id, models) =>
+      capture("AiProvider", () =>
+        runTx(() => {
+          const current = requireAiProviderRow(id);
+          const updated = recordAiProviderModels(current, models, clock);
+          const changed = db
+            .update(aiProvidersTable)
+            .set({
+              discoveredModelsJson: JSON.stringify(updated.discoveredModels),
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)))
+            .returning({ id: aiProvidersTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+  };
+
+  function requireGenerationRow(id: string): AiGeneration {
+    const row = db.select().from(aiGenerationsTable).where(eq(aiGenerationsTable.id, id)).get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `AI generation ${id} was not found`, { id });
+    }
+    return mapAiGenerationRow(row);
+  }
+
+  const generations: AiGenerationRepository = {
+    create: (input) =>
+      capture("Generation", () =>
+        runTx(() => {
+          const entity = createAiGeneration(input, clock);
+          requireConversationRow(entity.conversationId);
+          db.insert(aiGenerationsTable)
+            .values({
+              id: entity.id,
+              conversationId: entity.conversationId,
+              providerId: entity.providerId,
+              providerName: entity.providerName,
+              providerType: entity.providerType,
+              model: entity.model,
+              transport: entity.transport,
+              status: entity.status,
+              partialContent: entity.partialContent,
+              finalMessageId: entity.finalMessageId,
+              errorCode: entity.errorCode,
+              errorMessage: entity.errorMessage,
+              createdAt: entity.createdAt,
+              updatedAt: entity.updatedAt,
+              finishedAt: entity.finishedAt,
+              version: entity.version,
+            })
+            .run();
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Generation", () => requireGenerationRow(id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) return page;
+      return capture("Generation", () =>
+        runTx(() => {
+          requireConversationRow(query.conversationId);
+          const where = eq(aiGenerationsTable.conversationId, query.conversationId);
+          const countRow = db
+            .select({ count: sql<number>`count(*)` })
+            .from(aiGenerationsTable)
+            .where(where)
+            .get();
+          const rows = db
+            .select()
+            .from(aiGenerationsTable)
+            .where(where)
+            .orderBy(desc(aiGenerationsTable.createdAt), desc(aiGenerationsTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset)
+            .all();
+          return paginateResult(
+            rows.map(mapAiGenerationRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    updateProgress: (id, partialContent) =>
+      capture("Generation", () =>
+        runTx(() => {
+          const current = requireGenerationRow(id);
+          const updated = updateAiGenerationProgress(current, partialContent, clock);
+          const changed = db
+            .update(aiGenerationsTable)
+            .set({
+              status: updated.status,
+              partialContent: updated.partialContent,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(eq(aiGenerationsTable.id, id), eq(aiGenerationsTable.version, current.version)),
+            )
+            .returning({ id: aiGenerationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI generation ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    finalize: (id, input) =>
+      capture("Generation", () =>
+        runTx(() => {
+          const current = requireGenerationRow(id);
+          const updated = finalizeAiGeneration(current, input, clock);
+          if (updated === current) return current;
+          const changed = db
+            .update(aiGenerationsTable)
+            .set({
+              status: updated.status,
+              partialContent: updated.partialContent,
+              finalMessageId: updated.finalMessageId,
+              errorCode: updated.errorCode,
+              errorMessage: updated.errorMessage,
+              updatedAt: updated.updatedAt,
+              finishedAt: updated.finishedAt,
+              version: updated.version,
+            })
+            .where(
+              and(eq(aiGenerationsTable.id, id), eq(aiGenerationsTable.status, current.status)),
+            )
+            .returning({ id: aiGenerationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            return requireGenerationRow(id);
+          }
+          return updated;
+        }),
+      ),
+
+    markActiveInterrupted: () =>
+      capture("Generation", () =>
+        runTx(() => {
+          const now = clock?.now() ?? new Date().toISOString();
+          const changed = db
+            .update(aiGenerationsTable)
+            .set({
+              status: "interrupted",
+              finishedAt: now,
+              updatedAt: now,
+              errorCode: "AI_STREAM_INTERRUPTED",
+              errorMessage: "The server restarted while this generation was active.",
+              version: sql`${aiGenerationsTable.version} + 1`,
+            })
+            .where(sql`${aiGenerationsTable.status} IN ('pending', 'streaming')`)
+            .run();
+          return changed.changes;
+        }),
+      ),
+  };
+
+  function requireMemoryRow(id: string) {
+    const row = db
+      .select()
+      .from(narrativeMemoriesTable)
+      .where(eq(narrativeMemoriesTable.id, id))
+      .get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Narrative memory ${id} was not found`, { id });
+    }
+    return mapNarrativeMemoryRow(row);
+  }
+
+  function assertMemoryScope(input: {
+    conversationId: string;
+    worldId: string;
+    characterId: string;
+  }): void {
+    const conversation = requireConversationRow(input.conversationId);
+    if (conversation.worldId !== input.worldId || conversation.characterId !== input.characterId) {
+      throw domainError(
+        "INVALID_REFERENCE",
+        "Narrative memory scope must match its conversation world and character",
+        { conversationId: input.conversationId },
+      );
+    }
+  }
+
+  const memories: NarrativeMemoryRepository = {
+    create: (input) =>
+      capture("Memory", () =>
+        runTx(() => {
+          const entity = createNarrativeMemory(input, clock);
+          assertMemoryScope(entity);
+          db.insert(narrativeMemoriesTable)
+            .values({
+              id: entity.id,
+              conversationId: entity.conversationId,
+              worldId: entity.worldId,
+              characterId: entity.characterId,
+              kind: entity.kind,
+              content: entity.content,
+              keywordsJson: JSON.stringify(entity.keywords),
+              coveredFromSequence: entity.coveredFromSequence,
+              coveredToSequence: entity.coveredToSequence,
+              messageCount: entity.messageCount,
+              createdAt: entity.createdAt,
+              updatedAt: entity.updatedAt,
+              version: entity.version,
+            })
+            .run();
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Memory", () => requireMemoryRow(id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) return page;
+      return capture("Memory", () =>
+        runTx(() => {
+          const filters: SQL[] = [];
+          if (query.worldId !== undefined) {
+            filters.push(eq(narrativeMemoriesTable.worldId, query.worldId));
+          }
+          if (query.characterId !== undefined) {
+            filters.push(eq(narrativeMemoriesTable.characterId, query.characterId));
+          }
+          if (query.conversationId !== undefined) {
+            filters.push(eq(narrativeMemoriesTable.conversationId, query.conversationId));
+          }
+          if (query.kind !== undefined) {
+            filters.push(eq(narrativeMemoriesTable.kind, query.kind));
+          }
+          const where = combineFilters(filters);
+          const countRow = db
+            .select({ count: sql<number>`count(*)` })
+            .from(narrativeMemoriesTable)
+            .where(where)
+            .get();
+          const rows = db
+            .select()
+            .from(narrativeMemoriesTable)
+            .where(where)
+            .orderBy(desc(narrativeMemoriesTable.updatedAt), desc(narrativeMemoriesTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset)
+            .all();
+          return paginateResult(
+            rows.map(mapNarrativeMemoryRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    getByConversation: (conversationId, kind = "conversation_summary") =>
+      capture("Memory", () => {
+        const row = db
+          .select()
+          .from(narrativeMemoriesTable)
+          .where(
+            and(
+              eq(narrativeMemoriesTable.conversationId, conversationId),
+              eq(narrativeMemoriesTable.kind, kind),
+            ),
+          )
+          .get();
+        return row === undefined ? null : mapNarrativeMemoryRow(row);
+      }),
+
+    update: (id, input) =>
+      capture("Memory", () =>
+        runTx(() => {
+          const current = requireMemoryRow(id);
+          const updated = updateNarrativeMemory(current, input, clock);
+          const changed = db
+            .update(narrativeMemoriesTable)
+            .set({
+              content: updated.content,
+              keywordsJson: JSON.stringify(updated.keywords),
+              coveredFromSequence: updated.coveredFromSequence,
+              coveredToSequence: updated.coveredToSequence,
+              messageCount: updated.messageCount,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(
+                eq(narrativeMemoriesTable.id, id),
+                eq(narrativeMemoriesTable.version, current.version),
+              ),
+            )
+            .returning({ id: narrativeMemoriesTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Narrative memory ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    upsertByConversation: (input) =>
+      capture("Memory", () =>
+        runTx(() => {
+          const kind = input.kind ?? "conversation_summary";
+          const existing = db
+            .select()
+            .from(narrativeMemoriesTable)
+            .where(
+              and(
+                eq(narrativeMemoriesTable.conversationId, input.conversationId),
+                eq(narrativeMemoriesTable.kind, kind),
+              ),
+            )
+            .get();
+          if (existing !== undefined) {
+            const current = mapNarrativeMemoryRow(existing);
+            const updated = updateNarrativeMemory(
+              current,
+              {
+                content: input.content,
+                keywords: input.keywords,
+                coveredFromSequence: input.coveredFromSequence,
+                coveredToSequence: input.coveredToSequence,
+                messageCount: input.messageCount,
+              },
+              clock,
+            );
+            const changed = db
+              .update(narrativeMemoriesTable)
+              .set({
+                content: updated.content,
+                keywordsJson: JSON.stringify(updated.keywords),
+                coveredFromSequence: updated.coveredFromSequence,
+                coveredToSequence: updated.coveredToSequence,
+                messageCount: updated.messageCount,
+                updatedAt: updated.updatedAt,
+                version: updated.version,
+              })
+              .where(
+                and(
+                  eq(narrativeMemoriesTable.id, current.id),
+                  eq(narrativeMemoriesTable.version, current.version),
+                ),
+              )
+              .returning({ id: narrativeMemoriesTable.id })
+              .all();
+            if (changed.length === 0) {
+              throw domainError(
+                "CONFLICT",
+                `Narrative memory ${current.id} was modified concurrently`,
+              );
+            }
+            return updated;
+          }
+          const entity = createNarrativeMemory(input, clock);
+          assertMemoryScope(entity);
+          db.insert(narrativeMemoriesTable)
+            .values({
+              id: entity.id,
+              conversationId: entity.conversationId,
+              worldId: entity.worldId,
+              characterId: entity.characterId,
+              kind: entity.kind,
+              content: entity.content,
+              keywordsJson: JSON.stringify(entity.keywords),
+              coveredFromSequence: entity.coveredFromSequence,
+              coveredToSequence: entity.coveredToSequence,
+              messageCount: entity.messageCount,
+              createdAt: entity.createdAt,
+              updatedAt: entity.updatedAt,
+              version: entity.version,
+            })
+            .run();
+          return entity;
+        }),
+      ),
   };
 
   return {
@@ -2053,5 +2548,7 @@ export function createSqliteRepositories(
     messages,
     canonProposals,
     aiProviders,
+    generations,
+    memories,
   };
 }

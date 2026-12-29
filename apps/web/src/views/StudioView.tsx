@@ -1199,13 +1199,18 @@ function CharactersSection({ onSelect }: { readonly onSelect: (character: Charac
                 {visible.length === 0 ? (
                   <p className="subtle">{t("No characters match this filter.")}</p>
                 ) : (
-                  <div className="character-grid" aria-label={t("Characters in the selected world")}>
+                  <div
+                    className="character-grid"
+                    aria-label={t("Characters in the selected world")}
+                  >
                     {visible.map((character) => (
                       <article key={character.id} className="character-card">
                         <div className="character-card__top">
                           <CharacterPortrait character={character} size="md" />
                           <div className="character-card__identity">
-                            <p className="eyebrow">{t("Character")} · v{character.version}</p>
+                            <p className="eyebrow">
+                              {t("Character")} · v{character.version}
+                            </p>
                             <h3 className="character-card__name editorial">{character.name}</h3>
                             <Badge tone="sage">{character.currentState.status}</Badge>
                           </div>
@@ -1215,7 +1220,9 @@ function CharactersSection({ onSelect }: { readonly onSelect: (character: Charac
                             ? character.description
                             : t("No description recorded.")}
                         </p>
-                        <p className="character-card__context subtle">{characterContextLine(character)}</p>
+                        <p className="character-card__context subtle">
+                          {characterContextLine(character)}
+                        </p>
                         <div className="character-card__actions">
                           <Button
                             variant="secondary"

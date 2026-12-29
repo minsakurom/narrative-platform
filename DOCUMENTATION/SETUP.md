@@ -53,27 +53,28 @@ cp apps/server/.env.example apps/server/.env
 `.env` files are git-ignored. Existing process environment variables take precedence over the
 file. The server loads `apps/server/.env` with `process.loadEnvFile()` when present.
 
-| Variable | Default | Rules / notes |
-| --- | --- | --- |
-| `NODE_ENV` | `development` | `development`, `test` or `production` |
-| `HOST` | `127.0.0.1` | Non-empty bind address |
-| `PORT` | `3000` | Integer 1-65535 |
-| `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
-| `CORS_ORIGINS` | empty | Comma-separated bare `http(s)` origins, or `*`. Empty disables cross-origin browser access. |
-| `STORAGE_DRIVER` | `sqlite` | `sqlite` or `postgresql` |
-| `SQLITE_PATH` | `./data/narrative.db` | SQLite file path or `:memory:` (SQLite driver only) |
-| `DATABASE_URL` | unset | `postgresql://` or `postgres://` URL; required when `STORAGE_DRIVER=postgresql` |
-| `NARRATIVE_AI_API_KEY` | unset | Optional server-side AI fallback key |
-| `NARRATIVE_AI_BASE_URL` | `https://api.openai.com/v1` | Optional fallback base URL; `http(s)` without embedded credentials |
-| `NARRATIVE_AI_MODEL` | unset | Optional fallback model (1-200 chars) |
+| Variable                | Default                     | Rules / notes                                                                               |
+| ----------------------- | --------------------------- | ------------------------------------------------------------------------------------------- |
+| `NODE_ENV`              | `development`               | `development`, `test` or `production`                                                       |
+| `HOST`                  | `127.0.0.1`                 | Non-empty bind address                                                                      |
+| `PORT`                  | `3000`                      | Integer 1-65535                                                                             |
+| `LOG_LEVEL`             | `info`                      | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`                                |
+| `CORS_ORIGINS`          | empty                       | Comma-separated bare `http(s)` origins, or `*`. Empty disables cross-origin browser access. |
+| `STORAGE_DRIVER`        | `sqlite`                    | `sqlite` or `postgresql`                                                                    |
+| `SQLITE_PATH`           | `./data/narrative.db`       | SQLite file path or `:memory:` (SQLite driver only)                                         |
+| `DATABASE_URL`          | unset                       | `postgresql://` or `postgres://` URL; required when `STORAGE_DRIVER=postgresql`             |
+| `NARRATIVE_AI_API_KEY`  | unset                       | Optional server-side AI fallback key                                                        |
+| `NARRATIVE_AI_BASE_URL` | `https://api.openai.com/v1` | Optional fallback base URL; `http(s)` without embedded credentials                          |
+| `NARRATIVE_AI_MODEL`    | unset                       | Optional fallback model (1-200 chars)                                                       |
 
 Invalid configuration fails fast with a list of every invalid variable.
 
 ### Storage and migrations
 
 SQLite is the default and creates `./data/narrative.db` if needed. Both SQLite and PostgreSQL
-apply pending migrations automatically when the server opens storage; migration
-`0005_ai_providers` adds the `ai_providers` table. No separate migration command is required.
+apply pending migrations automatically when the server opens storage (`0005_ai_providers` adds
+`ai_providers`; `0006_chat_memory_and_generations` adds `ai_generations`, `narrative_memories`, and
+2.1 provider capability/parameter columns). No separate migration command is required.
 
 For PostgreSQL:
 
@@ -125,10 +126,10 @@ pnpm dev:mobile
 
 Copy `apps/web/.env.example` to `apps/web/.env` if you need overrides:
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `VITE_API_BASE_URL` | same origin | Public backend origin baked into the production bundle |
-| `VITE_API_TIMEOUT_MS` | `10000` | Request timeout in milliseconds (100-120000) |
+| Variable              | Default     | Purpose                                                |
+| --------------------- | ----------- | ------------------------------------------------------ |
+| `VITE_API_BASE_URL`   | same origin | Public backend origin baked into the production bundle |
+| `VITE_API_TIMEOUT_MS` | `10000`     | Request timeout in milliseconds (100-120000)           |
 
 For a production web build served from a different origin than the API, set
 `VITE_API_BASE_URL` and add the web origin to the server's `CORS_ORIGINS`.
@@ -185,7 +186,9 @@ Set all of `NARRATIVE_AI_API_KEY`, `NARRATIVE_AI_MODEL` and optionally
 both the key and model are required. The fallback is used only when no stored provider is
 active and is read-only in Settings.
 
-See [AI-PROVIDERS.md](./AI-PROVIDERS.md) for API details, security properties and limitations.
+See [AI-PROVIDERS.md](./AI-PROVIDERS.md), [CHAT-ENGINE.md](./CHAT-ENGINE.md) and
+[NARRATIVE-MEMORY.md](./NARRATIVE-MEMORY.md) for API details, streaming protocol, memory
+architecture, security properties and limitations.
 
 ## Character portrait URLs
 

@@ -603,7 +603,13 @@ function RelationshipGraph({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const dragState = useRef<{ pointerId: number; startX: number; startY: number; panX: number; panY: number } | null>(null);
+  const dragState = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    panX: number;
+    panY: number;
+  } | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const nodes = useMemo(
@@ -667,8 +673,7 @@ function RelationshipGraph({
     .join("; ");
 
   const selectedNode = nodes.find((node) => node.key === selectedNodeKey) ?? null;
-  const selectedEdge =
-    graphEdges.find((edge) => edge.relationship.id === selectedEdgeId) ?? null;
+  const selectedEdge = graphEdges.find((edge) => edge.relationship.id === selectedEdgeId) ?? null;
   const nodeEdges =
     selectedNode !== null
       ? graphEdges.filter(
@@ -721,7 +726,12 @@ function RelationshipGraph({
   function renderEdgeActions(relationship: RelationshipDto): ReactNode {
     return (
       <span className="graph-inspector__actions">
-        <Button variant="secondary" size="sm" icon="inspector" onClick={() => onSelect(relationship)}>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon="inspector"
+          onClick={() => onSelect(relationship)}
+        >
           {t("Inspect")}
         </Button>
         <Button variant="secondary" size="sm" icon="edit" onClick={() => onEdit(relationship)}>
@@ -770,7 +780,9 @@ function RelationshipGraph({
           </Button>
         </div>
         <p className="subtle graph-toolbar__hint">
-          {t("Drag the canvas to pan. Select a node or connection to inspect and edit its records.")}
+          {t(
+            "Drag the canvas to pan. Select a node or connection to inspect and edit its records.",
+          )}
         </p>
       </div>
       <div className="graph-figure__canvas">
@@ -832,8 +844,12 @@ function RelationshipGraph({
                   tabIndex={0}
                   aria-label={t("{type}: {source} → {target}", {
                     type: t(relationship.relationshipType),
-                    source: nodeById.get(relationship.sourceEntityId)?.name ?? relationship.sourceEntityId,
-                    target: nodeById.get(relationship.targetEntityId)?.name ?? relationship.targetEntityId,
+                    source:
+                      nodeById.get(relationship.sourceEntityId)?.name ??
+                      relationship.sourceEntityId,
+                    target:
+                      nodeById.get(relationship.targetEntityId)?.name ??
+                      relationship.targetEntityId,
                   })}
                 >
                   <path d={path} fill="none" stroke="transparent" strokeWidth="14" />
@@ -923,7 +939,12 @@ function RelationshipGraph({
           </g>
         </svg>
       </div>
-      <div className="graph-inspector" data-testid="graph-inspector" role="region" aria-live="polite">
+      <div
+        className="graph-inspector"
+        data-testid="graph-inspector"
+        role="region"
+        aria-live="polite"
+      >
         {selectedNode !== null ? (
           <>
             <div className="graph-inspector__head">
@@ -931,11 +952,7 @@ function RelationshipGraph({
                 <p className="eyebrow">{t(selectedNode.type)}</p>
                 <h3 className="graph-inspector__title editorial">{selectedNode.name}</h3>
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setSelectedNodeKey(null)}
-              >
+              <Button variant="ghost" size="sm" onClick={() => setSelectedNodeKey(null)}>
                 {t("Clear selection")}
               </Button>
             </div>
@@ -960,7 +977,8 @@ function RelationshipGraph({
                           {other?.name ?? otherId}
                         </p>
                         <p className="subtle mono graph-inspector__edge-meta">
-                          v{relationship.version} {"·"} {relationship.directed ? t("Directed") : t("Undirected")}
+                          v{relationship.version} {"·"}{" "}
+                          {relationship.directed ? t("Directed") : t("Undirected")}
                         </p>
                       </div>
                       {renderEdgeActions(relationship)}
@@ -971,11 +989,21 @@ function RelationshipGraph({
             )}
             <span className="graph-inspector__actions">
               {selectedNode.type === "character" ? (
-                <a className="btn" data-variant="secondary" data-size="sm" href="#/characters/catalog">
+                <a
+                  className="btn"
+                  data-variant="secondary"
+                  data-size="sm"
+                  href="#/characters/catalog"
+                >
                   <span className="btn__label">{t("Open Characters")}</span>
                 </a>
               ) : (
-                <a className="btn" data-variant="secondary" data-size="sm" href="#/studio/locations">
+                <a
+                  className="btn"
+                  data-variant="secondary"
+                  data-size="sm"
+                  href="#/studio/locations"
+                >
                   <span className="btn__label">{t("Open Studio · Locations")}</span>
                 </a>
               )}
@@ -1009,7 +1037,9 @@ function RelationshipGraph({
           </>
         ) : (
           <p className="muted">
-            {t("Select a character, location or connection in the graph to inspect its stored relationships.")}
+            {t(
+              "Select a character, location or connection in the graph to inspect its stored relationships.",
+            )}
           </p>
         )}
       </div>
@@ -1283,7 +1313,11 @@ function TimelineSection({ onSelect }: { readonly onSelect: (event: EventDto) =>
                     }}
                     placeholder={t("Filter by event type or payload text")}
                   />
-                  <div className="timeline-controls__nav" role="group" aria-label={t("Timeline navigation")}>
+                  <div
+                    className="timeline-controls__nav"
+                    role="group"
+                    aria-label={t("Timeline navigation")}
+                  >
                     <Button
                       variant="secondary"
                       size="sm"

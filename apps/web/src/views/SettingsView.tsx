@@ -526,7 +526,9 @@ export function SettingsView({ section }: { readonly section: string }) {
                     description:
                       language === "en"
                         ? t("English interface. Spanish is the default language.")
-                        : t("Complete Spanish interface (default), including routes, dialogs and notices."),
+                        : t(
+                            "Complete Spanish interface (default), including routes, dialogs and notices.",
+                          ),
                   }))}
                 />
               </section>

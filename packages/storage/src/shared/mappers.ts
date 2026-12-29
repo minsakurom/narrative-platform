@@ -1,6 +1,13 @@
 import {
+  normalizeAiProviderCapabilities,
+  type AiGeneration,
+  type AiGenerationTransport,
   type AiProvider,
-  type AiProviderType,
+  type AiProviderCapabilities,
+  type AiProviderType as AiProviderTypeAlias,
+  type GenerationStatus,
+  type MemoryKind,
+  type NarrativeMemory,
   type CanonChange,
   type CanonProposal,
   type CanonProposalStatus,
@@ -347,6 +354,14 @@ export interface AiProviderRow {
   readonly model: string;
   readonly temperature: number;
   readonly maxTokens: number | null;
+  readonly topP?: number | null;
+  readonly contextWindow?: number | null;
+  readonly capabilitiesJson?: string | JsonObject;
+  readonly lastTestedAt?: string | null;
+  readonly lastTestStatus?: string | null;
+  readonly lastTestMessage?: string | null;
+  readonly lastTestLatencyMs?: number | null;
+  readonly discoveredModelsJson?: string | readonly string[];
   readonly isActive: number | boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -354,16 +369,120 @@ export interface AiProviderRow {
 }
 
 export function mapAiProviderRow(row: AiProviderRow): AiProvider {
+  const providerType = row.providerType as AiProviderTypeAlias;
+  const parsedCapabilities =
+    row.capabilitiesJson === undefined
+      ? {}
+      : parseJsonField<Record<string, unknown>>(row.capabilitiesJson);
+  const capabilities: AiProviderCapabilities = normalizeAiProviderCapabilities(
+    parsedCapabilities,
+    providerType,
+  );
+  const parsedModels =
+    row.discoveredModelsJson === undefined
+      ? []
+      : parseJsonField<readonly string[]>(row.discoveredModelsJson);
   return {
     id: row.id,
     name: row.name,
-    providerType: row.providerType as AiProviderType,
+    providerType,
     baseUrl: row.baseUrl,
     apiKey: row.apiKey,
     model: row.model,
     temperature: row.temperature,
     maxTokens: row.maxTokens,
+    topP: row.topP ?? null,
+    contextWindow: row.contextWindow ?? null,
+    capabilities,
+    lastTestedAt: row.lastTestedAt ?? null,
+    lastTestStatus:
+      row.lastTestStatus === "ok" || row.lastTestStatus === "failed" ? row.lastTestStatus : null,
+    lastTestMessage: row.lastTestMessage ?? null,
+    lastTestLatencyMs: row.lastTestLatencyMs ?? null,
+    discoveredModels: Array.isArray(parsedModels)
+      ? parsedModels.filter((entry): entry is string => typeof entry === "string")
+      : [],
     isActive: Boolean(row.isActive),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    version: row.version,
+  };
+}
+
+export interface AiGenerationRow {
+  readonly id: string;
+  readonly conversationId: string;
+  readonly providerId: string | null;
+  readonly providerName: string | null;
+  readonly providerType: string | null;
+  readonly model: string;
+  readonly transport: string;
+  readonly status: string;
+  readonly partialContent: string;
+  readonly finalMessageId: string | null;
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly finishedAt: string | null;
+  readonly version: number;
+}
+
+export function mapAiGenerationRow(row: AiGenerationRow): AiGeneration {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    providerId: row.providerId,
+    providerName: row.providerName,
+    providerType: row.providerType as AiProviderTypeAlias | null,
+    model: row.model,
+    transport: row.transport as AiGenerationTransport,
+    status: row.status as GenerationStatus,
+    partialContent: row.partialContent,
+    finalMessageId: row.finalMessageId,
+    errorCode: row.errorCode,
+    errorMessage: row.errorMessage,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    finishedAt: row.finishedAt,
+    version: row.version,
+  };
+}
+
+export interface NarrativeMemoryRow {
+  readonly id: string;
+  readonly conversationId: string;
+  readonly worldId: string;
+  readonly characterId: string;
+  readonly kind: string;
+  readonly content: string;
+  readonly keywordsJson: string | readonly string[];
+  readonly coveredFromSequence: number;
+  readonly coveredToSequence: number;
+  readonly messageCount: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly version: number;
+}
+
+export function mapNarrativeMemoryRow(row: NarrativeMemoryRow): NarrativeMemory {
+  const parsedKeywords =
+    typeof row.keywordsJson === "string"
+      ? parseJsonField<readonly string[]>(row.keywordsJson)
+      : row.keywordsJson;
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    worldId: row.worldId,
+    characterId: row.characterId,
+    kind: row.kind as MemoryKind,
+    content: row.content,
+    keywords: Array.isArray(parsedKeywords)
+      ? parsedKeywords.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    coveredFromSequence: row.coveredFromSequence,
+    coveredToSequence: row.coveredToSequence,
+    messageCount: row.messageCount,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     version: row.version,

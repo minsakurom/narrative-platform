@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
 import type {
+  AiProviderCapabilitiesDto,
   AiProviderDto,
   AiProviderTestResponse,
   AiProviderTypeDto,
   AiStatusResponse,
-  UpdateAiProviderRequest,
   CreateAiProviderRequest,
+  UpdateAiProviderRequest,
 } from "@narrative/contracts";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -16,6 +17,7 @@ import { LoadingState } from "../components/LoadingState";
 import { useToast } from "../components/Toast";
 import { mutationFailureView } from "../data/outcomes";
 import { useApiResource } from "../data/useApiResource";
+import { formatTimestamp } from "../format";
 import { useApp } from "../state/app-context";
 import { AI_PROVIDER_DEFAULTS, validateProviderForm } from "./aiProviderForm";
 import { PageHeader } from "./shared";
@@ -43,6 +45,41 @@ function providerTypeDescription(type: AiProviderTypeDto): string {
     );
   }
   return t("Any server that implements OpenAI-compatible /models and /chat/completions.");
+}
+
+function CapabilityBadges({
+  capabilities,
+}: {
+  readonly capabilities: AiProviderCapabilitiesDto | undefined;
+}) {
+  if (capabilities === undefined) {
+    return (
+      <div className="badge-row">
+        <Badge tone="neutral">{t("Capabilities unprobed")}</Badge>
+      </div>
+    );
+  }
+  return (
+    <div className="badge-row">
+      <Badge tone={capabilities.streaming ? "sage" : "terracotta"}>
+        {capabilities.streaming ? t("SSE streaming supported") : t("Non-streaming only")}
+      </Badge>
+      <Badge tone={capabilities.temperature ? "bronze" : "neutral"}>
+        {capabilities.temperature ? t("Temperature: supported") : t("Temperature: unsupported")}
+      </Badge>
+      <Badge tone={capabilities.topP ? "bronze" : "neutral"}>
+        {capabilities.topP ? t("Top P: supported") : t("Top P: unsupported")}
+      </Badge>
+      <Badge tone={capabilities.maxTokens ? "bronze" : "neutral"}>
+        {capabilities.maxTokens ? t("Max tokens: supported") : t("Max tokens: unsupported")}
+      </Badge>
+      {capabilities.probedAt !== null ? (
+        <span className="subtle mono">
+          {t("Probed {time}", { time: formatTimestamp(capabilities.probedAt) })}
+        </span>
+      ) : null}
+    </div>
+  );
 }
 
 export function AiProvidersSection() {
@@ -104,17 +141,21 @@ export function AiProvidersSection() {
     }
   }
 
-  async function test(provider: AiProviderDto): Promise<void> {
+  async function test(provider: AiProviderDto, probeCapabilities = false): Promise<void> {
     setBusyId(provider.id);
     setActionError(provider.id, null);
     try {
-      const result = await client.testAiProvider(provider.id);
+      const result = await client.testAiProvider(
+        provider.id,
+        probeCapabilities ? { probeCapabilities: true } : {},
+      );
       setTestResults((previous) => ({ ...previous, [provider.id]: result }));
       toast.notify({
         tone: result.ok ? "success" : "error",
         title: result.ok ? t("Connection successful") : t("Connection failed"),
         description: result.message,
       });
+      reloadAll();
     } catch (error) {
       const message = mutationFailureView(error).message;
       setTestResults((previous) => ({ ...previous, [provider.id]: { error: message } }));
@@ -219,7 +260,8 @@ export function AiProvidersSection() {
                 <div className="detail-row">
                   <dt>{t("Provider")}</dt>
                   <dd>
-                    {activeStatus.providerName ?? providerTypeLabel(activeStatus.provider ?? "openai-compatible")}
+                    {activeStatus.providerName ??
+                      providerTypeLabel(activeStatus.provider ?? "openai-compatible")}
                     {activeStatus.providerType !== undefined
                       ? ` · ${providerTypeLabel(activeStatus.providerType)}`
                       : ""}
@@ -261,7 +303,9 @@ export function AiProvidersSection() {
               <h2 className="settings-card__title">{t("Configured AI providers")}</h2>
             </div>
             {providers.state.status === "success" ? (
-              <Badge>{t("{count} provider(s)", { count: providers.state.data.items.length })}</Badge>
+              <Badge>
+                {t("{count} provider(s)", { count: providers.state.data.items.length })}
+              </Badge>
             ) : null}
           </div>
 
@@ -294,6 +338,7 @@ export function AiProvidersSection() {
                 const busy = busyId === provider.id;
                 const result = testResults[provider.id];
                 const actionError = actionErrors[provider.id];
+                const persistedModels = provider.discoveredModels ?? [];
                 return (
                   <li
                     key={provider.id}
@@ -329,18 +374,69 @@ export function AiProvidersSection() {
                         <dd className="mono">{provider.temperature}</dd>
                       </div>
                       <div>
+                        <dt>{t("Top P")}</dt>
+                        <dd className="mono">
+                          {provider.topP !== undefined && provider.topP !== null
+                            ? provider.topP
+                            : t("Provider default")}
+                        </dd>
+                      </div>
+                      <div>
                         <dt>{t("Max tokens")}</dt>
                         <dd className="mono">{provider.maxTokens ?? t("Not limited")}</dd>
                       </div>
                       <div>
-                        <dt>{t("API key")}</dt>
-                        <dd>
-                          {provider.hasApiKey ? t("Stored on server") : t("Not required")}
+                        <dt>{t("Context window")}</dt>
+                        <dd className="mono">
+                          {provider.contextWindow !== undefined && provider.contextWindow !== null
+                            ? `${provider.contextWindow}`
+                            : t("Default budget (8192)")}
                         </dd>
+                      </div>
+                      <div>
+                        <dt>{t("API key")}</dt>
+                        <dd>{provider.hasApiKey ? t("Stored on server") : t("Not required")}</dd>
                       </div>
                     </dl>
 
-                    {result !== undefined ? (
+                    <CapabilityBadges capabilities={provider.capabilities} />
+
+                    {provider.lastTestedAt !== undefined && provider.lastTestedAt !== null ? (
+                      <div
+                        className="provider-result"
+                        data-ok={String(provider.lastTestStatus === "ok")}
+                        role="status"
+                      >
+                        <p>
+                          <strong>
+                            {provider.lastTestStatus === "ok"
+                              ? t("Last test passed")
+                              : t("Last test failed")}
+                          </strong>
+                          {" · "}
+                          {provider.lastTestMessage ?? ""}
+                          {provider.lastTestLatencyMs !== undefined &&
+                          provider.lastTestLatencyMs !== null
+                            ? ` · ${provider.lastTestLatencyMs} ms`
+                            : ""}
+                          {" · "}
+                          <span className="mono subtle">
+                            {formatTimestamp(provider.lastTestedAt)}
+                          </span>
+                        </p>
+                        {persistedModels.length > 0 ? (
+                          <p className="subtle provider-result__models">
+                            {t("Models discovered ({count}): {models}", {
+                              count: persistedModels.length,
+                              models: persistedModels.slice(0, 8).join(", "),
+                            })}
+                            {persistedModels.length > 8 ? "…" : ""}
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {result !== undefined && provider.lastTestedAt === undefined ? (
                       <div
                         className="provider-result"
                         data-ok={"ok" in result ? String(result.ok) : "false"}
@@ -351,7 +447,9 @@ export function AiProvidersSection() {
                         ) : (
                           <>
                             <p>
-                              <strong>{result.ok ? t("Connection successful") : t("Connection failed")}</strong>
+                              <strong>
+                                {result.ok ? t("Connection successful") : t("Connection failed")}
+                              </strong>
                               {" · "}
                               {result.message}
                               {result.latencyMs !== null ? ` · ${result.latencyMs} ms` : ""}
@@ -393,9 +491,18 @@ export function AiProvidersSection() {
                         size="sm"
                         icon="activity"
                         loading={busy}
-                        onClick={() => void test(provider)}
+                        onClick={() => void test(provider, false)}
                       >
                         {t("Test connection")}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon="provider"
+                        loading={busy}
+                        onClick={() => void test(provider, true)}
+                      >
+                        {t("Probe streaming & chat")}
                       </Button>
                       <Button
                         variant="secondary"
@@ -465,18 +572,10 @@ export function AiProvidersSection() {
           size="sm"
           footer={
             <div className="form__actions">
-              <Button
-                variant="ghost"
-                disabled={deletingBusy}
-                onClick={() => setDeleting(null)}
-              >
+              <Button variant="ghost" disabled={deletingBusy} onClick={() => setDeleting(null)}>
                 {t("Cancel")}
               </Button>
-              <Button
-                variant="danger"
-                loading={deletingBusy}
-                onClick={() => void confirmDelete()}
-              >
+              <Button variant="danger" loading={deletingBusy} onClick={() => void confirmDelete()}>
                 {t("Delete provider")}
               </Button>
             </div>
@@ -516,19 +615,35 @@ function AiProviderDialog({
   const [clearKey, setClearKey] = useState(false);
   const [model, setModel] = useState(provider?.model ?? "");
   const [temperature, setTemperature] = useState(String(provider?.temperature ?? 0.7));
+  const [topP, setTopP] = useState(
+    provider?.topP !== null && provider?.topP !== undefined ? String(provider.topP) : "",
+  );
   const [maxTokens, setMaxTokens] = useState(
     provider?.maxTokens !== null && provider?.maxTokens !== undefined
       ? String(provider.maxTokens)
       : "",
   );
+  const [contextWindow, setContextWindow] = useState(
+    provider?.contextWindow !== null && provider?.contextWindow !== undefined
+      ? String(provider.contextWindow)
+      : "",
+  );
 
   const [discovering, setDiscovering] = useState(false);
-  const [models, setModels] = useState<readonly string[]>([]);
+  const [models, setModels] = useState<readonly string[]>(provider?.discoveredModels ?? []);
   const [modelsMessage, setModelsMessage] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<AiProviderTestResponse | { readonly error: string } | null>(
-    null,
-  );
+  const [testResult, setTestResult] = useState<
+    AiProviderTestResponse | { readonly error: string } | null
+  >(null);
+
+  const probedCapabilities =
+    testResult !== null && "capabilities" in testResult && testResult.capabilities !== undefined
+      ? testResult.capabilities
+      : provider?.capabilities;
+  const supportsTemperature = probedCapabilities?.temperature !== false;
+  const supportsTopP = probedCapabilities?.topP !== false;
+  const supportsMaxTokens = probedCapabilities?.maxTokens !== false;
 
   function changeType(next: AiProviderTypeDto): void {
     const previousDefault = AI_PROVIDER_DEFAULTS[providerType];
@@ -564,13 +679,19 @@ function AiProviderDialog({
     }
   }
 
-  async function testSavedProvider(): Promise<void> {
+  async function testSavedProvider(probeCapabilities: boolean): Promise<void> {
     if (provider === null) return;
     setTesting(true);
     setTestResult(null);
     try {
-      const response = await client.testAiProvider(provider.id);
+      const response = await client.testAiProvider(
+        provider.id,
+        probeCapabilities ? { probeCapabilities: true } : {},
+      );
       setTestResult(response);
+      if (response.models.length > 0) {
+        setModels(response.models);
+      }
     } catch (error) {
       setTestResult({ error: mutationFailureView(error).message });
     } finally {
@@ -579,7 +700,15 @@ function AiProviderDialog({
   }
 
   async function submit(): Promise<FormSubmitResult> {
-    const validation = validateProviderForm({ name, baseUrl, model, temperature, maxTokens });
+    const validation = validateProviderForm({
+      name,
+      baseUrl,
+      model,
+      temperature,
+      topP,
+      maxTokens,
+      contextWindow,
+    });
     if (!validation.ok) {
       return { ok: false, message: t(validation.errorKey) };
     }
@@ -593,7 +722,9 @@ function AiProviderDialog({
           baseUrl: parsed.baseUrl,
           model: parsed.model,
           temperature: parsed.temperature,
+          topP: parsed.topP,
           maxTokens: parsed.maxTokens,
+          contextWindow: parsed.contextWindow,
           ...(apiKey.trim().length > 0 ? { apiKey: apiKey.trim() } : {}),
         };
         const created = await client.createAiProvider(input);
@@ -606,7 +737,9 @@ function AiProviderDialog({
           baseUrl: parsed.baseUrl,
           model: parsed.model,
           temperature: parsed.temperature,
+          topP: parsed.topP,
           maxTokens: parsed.maxTokens,
+          contextWindow: parsed.contextWindow,
           ...(clearKey
             ? { apiKey: null }
             : apiKey.trim().length > 0
@@ -758,15 +891,26 @@ function AiProviderDialog({
             {t("Discover models")}
           </Button>
           {provider !== null ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="activity"
-              loading={testing}
-              onClick={() => void testSavedProvider()}
-            >
-              {t("Test saved connection")}
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="activity"
+                loading={testing}
+                onClick={() => void testSavedProvider(false)}
+              >
+                {t("Test saved connection")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="provider"
+                loading={testing}
+                onClick={() => void testSavedProvider(true)}
+              >
+                {t("Probe streaming & chat")}
+              </Button>
+            </>
           ) : null}
         </div>
         {provider === null ? (
@@ -782,6 +926,7 @@ function AiProviderDialog({
             )}
           </p>
         )}
+        <CapabilityBadges capabilities={probedCapabilities} />
         {modelsMessage !== null ? (
           <p className="field__hint" role="status">
             {modelsMessage}
@@ -849,10 +994,35 @@ function AiProviderDialog({
             max={2}
             step={0.1}
             value={temperature}
+            disabled={!supportsTemperature}
             onChange={(event) => setTemperature(event.target.value)}
             required
           />
-          <span className="field__hint">{t("Between 0 and 2. Default 0.7.")}</span>
+          <span className="field__hint">
+            {supportsTemperature
+              ? t("Between 0 and 2. Default 0.7.")
+              : t("Disabled: this provider reported no temperature support.")}
+          </span>
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Top P (optional)")}</span>
+          <input
+            className="input"
+            name="topP"
+            type="number"
+            min={0}
+            max={1}
+            step={0.05}
+            value={topP}
+            disabled={!supportsTopP}
+            onChange={(event) => setTopP(event.target.value)}
+            placeholder={t("Provider default")}
+          />
+          <span className="field__hint">
+            {supportsTopP
+              ? t("Between 0 and 1, or blank to use the provider default.")
+              : t("Disabled: this provider reported no top_p support.")}
+          </span>
         </label>
         <label className="field">
           <span className="field__label">{t("Max tokens (optional)")}</span>
@@ -864,11 +1034,31 @@ function AiProviderDialog({
             max={32768}
             step={1}
             value={maxTokens}
+            disabled={!supportsMaxTokens}
             onChange={(event) => setMaxTokens(event.target.value)}
             placeholder={t("Not limited")}
           />
           <span className="field__hint">
-            {t("Integer between 64 and 32768, or blank for no explicit limit.")}
+            {supportsMaxTokens
+              ? t("Integer between 64 and 32768, or blank for no explicit limit.")
+              : t("Disabled: this provider reported no max_tokens support.")}
+          </span>
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Context window (optional)")}</span>
+          <input
+            className="input"
+            name="contextWindow"
+            type="number"
+            min={256}
+            max={10000000}
+            step={1}
+            value={contextWindow}
+            onChange={(event) => setContextWindow(event.target.value)}
+            placeholder={t("Default budget (8192)")}
+          />
+          <span className="field__hint">
+            {t("Used to size recent history vs. narrative memory summaries.")}
           </span>
         </label>
       </div>
