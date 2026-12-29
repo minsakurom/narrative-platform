@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
-import { characterInitials, characterPortraitUrl } from "../views/characterVisual";
+import {
+  characterInitials,
+  characterPortraitUrl,
+  type CharacterVisualRecord,
+} from "../views/characterVisual";
 
 export function CharacterPortrait({
   character,
   size = "md",
 }: {
-  readonly character: { readonly name: string; readonly metadata: Readonly<Record<string, unknown>> };
+  readonly character: CharacterVisualRecord;
   readonly size?: "sm" | "md" | "lg";
 }) {
   const url = characterPortraitUrl(character);

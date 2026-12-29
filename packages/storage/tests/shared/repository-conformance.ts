@@ -771,6 +771,94 @@ export function defineRepositoryConformanceSuite(
       expect(afterRollback.value.sequence).toBe(4);
     });
 
+    it("persists AI providers with defaults, exclusive activation and key clearing", async () => {
+      const repo = storage.repositories.aiProviders;
+
+      const initialActive = await repo.getActive();
+      if (!initialActive.ok) throw initialActive.error;
+      expect(initialActive.value).toBeNull();
+
+      const createdFirst = await repo.create({
+        name: "  First provider  ",
+        providerType: "openai-compatible",
+        apiKey: "sk-storage-secret",
+        model: "model-one",
+      });
+      if (!createdFirst.ok) throw createdFirst.error;
+      const first = createdFirst.value;
+      expect(first.name).toBe("First provider");
+      expect(first.baseUrl).toBe("https://api.openai.com/v1");
+      expect(first.apiKey).toBe("sk-storage-secret");
+      expect(first.temperature).toBe(0.7);
+      expect(first.maxTokens).toBeNull();
+      expect(first.isActive).toBe(false);
+      expect(first.version).toBe(1);
+
+      const activatedFirst = await repo.setActive(first.id);
+      if (!activatedFirst.ok) throw activatedFirst.error;
+      expect(activatedFirst.value.isActive).toBe(true);
+      expect(activatedFirst.value.version).toBe(2);
+
+      const createdSecond = await repo.create({
+        name: "Local Ollama",
+        providerType: "ollama",
+        model: "llama3.2",
+      });
+      if (!createdSecond.ok) throw createdSecond.error;
+      const second = createdSecond.value;
+      expect(second.baseUrl).toBe("http://127.0.0.1:11434/v1");
+      expect(second.apiKey).toBeNull();
+      expect(second.isActive).toBe(false);
+
+      const activatedSecond = await repo.setActive(second.id);
+      if (!activatedSecond.ok) throw activatedSecond.error;
+      expect(activatedSecond.value.isActive).toBe(true);
+
+      const firstAfterSwitch = await repo.getById(first.id);
+      if (!firstAfterSwitch.ok) throw firstAfterSwitch.error;
+      expect(firstAfterSwitch.value.isActive).toBe(false);
+
+      const activeAfterSwitch = await repo.getActive();
+      if (!activeAfterSwitch.ok) throw activeAfterSwitch.error;
+      expect(activeAfterSwitch.value?.id).toBe(second.id);
+
+      const listed = await repo.list();
+      if (!listed.ok) throw listed.error;
+      expect(listed.value.map((provider) => provider.id)).toEqual([first.id, second.id]);
+      expect(listed.value.filter((provider) => provider.isActive)).toHaveLength(1);
+
+      const clearedKey = await repo.update(first.id, { apiKey: null, expectedVersion: 2 });
+      if (!clearedKey.ok) throw clearedKey.error;
+      expect(clearedKey.value.apiKey).toBeNull();
+      expect(clearedKey.value.version).toBe(3);
+
+      const staleUpdate = await repo.update(first.id, {
+        name: "Stale write",
+        expectedVersion: 2,
+      });
+      expect(staleUpdate.ok).toBe(false);
+      if (!staleUpdate.ok) expect(staleUpdate.error.code).toBe("CONFLICT");
+
+      const invalidUpdate = await repo.update(first.id, {
+        baseUrl: "https://user:pass@example.test/v1",
+        expectedVersion: 3,
+      });
+      expect(invalidUpdate.ok).toBe(false);
+      if (!invalidUpdate.ok) expect(invalidUpdate.error.code).toBe("VALIDATION_ERROR");
+
+      const deletedActive = await repo.delete(second.id);
+      if (!deletedActive.ok) throw deletedActive.error;
+      expect(deletedActive.value.id).toBe(second.id);
+
+      const activeAfterDelete = await repo.getActive();
+      if (!activeAfterDelete.ok) throw activeAfterDelete.error;
+      expect(activeAfterDelete.value).toBeNull();
+
+      const deletedMissing = await repo.delete(second.id);
+      expect(deletedMissing.ok).toBe(false);
+      if (!deletedMissing.ok) expect(deletedMissing.error.code).toBe("NOT_FOUND");
+    });
+
     it("supports deterministic clock injection", async () => {
       const storageClock = createFixedClock(T1);
       expect(storageClock.now()).toBe(T1);

@@ -65,7 +65,7 @@ export function createDefaultPreferences(): Preferences {
       observatory: "balanced",
       archive: "balanced",
     },
-    appearance: { textScale: "standard", palette: "obsidian", language: "en" },
+    appearance: { textScale: "standard", palette: "obsidian", language: "es" },
     navigation: { style: "adaptive" },
     workspace: { restoreLastEnvironment: false },
     accessibility: { motion: "system", strongFocus: false },

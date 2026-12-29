@@ -22,7 +22,7 @@ const LIFECYCLE_ACTIONS = [
   { action: "pause", label: "Pause", variant: "secondary" },
   { action: "resume", label: "Resume", variant: "primary" },
   { action: "finish", label: "Finish", variant: "secondary" },
-  { action: "archive", label: "Archive", variant: "ghost" },
+  { action: "archive", label: "Archive (verb)", variant: "ghost" },
 ] as const satisfies readonly {
   readonly action: SessionLifecycleActionDto;
   readonly label: string;

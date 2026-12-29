@@ -22,6 +22,11 @@ import { useToast } from "../components/Toast";
 import { mutationFailureView } from "../data/outcomes";
 import { useApiResource } from "../data/useApiResource";
 import { formatTimestamp, latestFirst, prettyJson, sessionStatusLabel } from "../format";
+import {
+  buildPreservationBundle,
+  downloadJsonFile,
+  preservationFileName,
+} from "../export/preservation";
 import { useApp } from "../state/app-context";
 import { SessionInspector } from "./SessionInspector";
 import { DetailRow, EventFeed, InlineNotice, PageHeader, WorldNote } from "./shared";
@@ -450,6 +455,7 @@ export function ArchiveView({ section }: { readonly section: string }) {
 function LibrarySection({ onSelect }: { readonly onSelect: (record: LibraryRecord) => void }) {
   const app = useApp();
   const { client } = app;
+  const toast = useToast();
   const [activeTab, setActiveTab] = useState<LibraryTab>("worlds");
   const [query, setQuery] = useState("");
 
@@ -603,6 +609,13 @@ function LibrarySection({ onSelect }: { readonly onSelect: (record: LibraryRecor
       data.characters.items.length +
       data.locations.items.length >
       0;
+  const anyHasMore =
+    data !== null &&
+    (data.universes.hasMore ||
+      data.worlds.hasMore ||
+      data.stories.hasMore ||
+      data.characters.hasMore ||
+      data.locations.hasMore);
 
   return (
     <div className="page" data-testid="archive-library">
@@ -613,14 +626,43 @@ function LibrarySection({ onSelect }: { readonly onSelect: (record: LibraryRecor
           "Catalog of stored records across every world. Rows open their stored fields in the inspector; scope is global even when a workspace world is selected.",
         )}
         actions={
-          <Button
-            variant="secondary"
-            icon="refresh"
-            loading={resource.refreshing}
-            onClick={resource.reload}
-          >
-            {t("Refresh catalog")}
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              icon="refresh"
+              loading={resource.refreshing}
+              onClick={resource.reload}
+            >
+              {t("Refresh catalog")}
+            </Button>
+            <Button
+              variant="secondary"
+              icon="archive"
+              disabled={data === null || !anyRecords}
+              onClick={() => {
+                if (data === null) return;
+                const bundle = buildPreservationBundle({
+                  universes: data.universes,
+                  worlds: data.worlds,
+                  stories: data.stories,
+                  characters: data.characters,
+                  locations: data.locations,
+                });
+                const downloaded = downloadJsonFile(preservationFileName(), bundle);
+                if (downloaded) {
+                  toast.notify({
+                    tone: "success",
+                    title: t("Loaded records exported"),
+                    description: t(
+                      "The JSON file contains only the records loaded in this view, not unloaded pages.",
+                    ),
+                  });
+                }
+              }}
+            >
+              {t("Export loaded records")}
+            </Button>
+          </>
         }
       />
       {resource.state.status === "loading" ? <LoadingState label={t("Loading catalog…")} /> : null}
@@ -647,6 +689,47 @@ function LibrarySection({ onSelect }: { readonly onSelect: (record: LibraryRecor
       ) : null}
       {data !== null && anyRecords ? (
         <>
+          <section className="settings-card archive-preservation" data-testid="archive-preservation">
+            <div className="settings-card__head">
+              <div>
+                <p className="eyebrow">{t("Preservation snapshot")}</p>
+                <h2 className="settings-card__title">{t("Loaded records available for export")}</h2>
+              </div>
+              <Badge tone={anyHasMore ? "warning" : "sage"} dot>
+                {anyHasMore ? t("Partial first page") : t("Complete loaded catalog")}
+              </Badge>
+            </div>
+            <dl className="preservation-grid">
+              {(
+                [
+                  ["Universes", data.universes],
+                  ["Worlds", data.worlds],
+                  ["Stories", data.stories],
+                  ["Characters", data.characters],
+                  ["Locations", data.locations],
+                ] as const
+              ).map(([label, collection]) => (
+                <div key={label} className="preservation-stat">
+                  <dt>{t(label)}</dt>
+                  <dd>
+                    <span className="mono preservation-stat__loaded">
+                      {collection.items.length}
+                    </span>
+                    <span className="subtle"> / {collection.total}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="muted settings-note">
+              {anyHasMore
+                ? t(
+                    "At least one collection has more records on the server than were loaded on the first page (up to 100 per collection). Export includes only the loaded records and marks the partial collections.",
+                  )
+                : t(
+                    "Every collection fit on the first loaded page. The export is a JSON snapshot of the stored records shown here; it is not a database backup and contains no revision history.",
+                  )}
+            </p>
+          </section>
           <SearchField
             label={t("Search library")}
             value={query}

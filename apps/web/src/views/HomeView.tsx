@@ -14,7 +14,7 @@ import { EventFeed } from "./shared";
 import { t } from "../i18n";
 
 interface EnvironmentCard {
-  readonly id: "studio" | "observatory" | "archive";
+  readonly id: "studio" | "characters" | "observatory" | "archive";
   readonly label: string;
   readonly icon: IconName;
   readonly eyebrow: string;
@@ -29,6 +29,14 @@ const ENVIRONMENT_CARDS: readonly EnvironmentCard[] = [
     eyebrow: "Construct",
     description:
       "Create and shape universes, worlds, stories, characters and locations. Selection opens the entity inspector.",
+  },
+  {
+    id: "characters",
+    label: "Characters",
+    icon: "character",
+    eyebrow: "Roleplay",
+    description:
+      "Browse the visual character catalog, inspect each card and open a persistent roleplay conversation directly.",
   },
   {
     id: "observatory",
@@ -64,6 +72,13 @@ export function HomeView() {
   );
   const sessions = useApiResource(loadRecentSessions);
 
+  const loadAiStatus = useCallback(
+    (signal: AbortSignal) => client.getAiStatus({ signal }),
+    [client],
+  );
+  const aiStatus = useApiResource(loadAiStatus);
+  const ai = aiStatus.state.status === "success" ? aiStatus.state.data : null;
+
   const universes = workspace.state.status === "success" ? workspace.state.data.universes : null;
   const worlds = workspace.state.status === "success" ? workspace.state.data.worlds : null;
   const recentWorlds = worlds !== null ? latestFirst(worlds.items).slice(0, 4) : [];
@@ -75,15 +90,20 @@ export function HomeView() {
   const universeName = (universeId: string): string =>
     universes?.items.find((universe) => universe.id === universeId)?.name ?? t("Unknown universe");
 
-  function openWorldIn(worldId: string, environment: "studio" | "observatory" | "archive"): void {
+  function openWorldIn(
+    worldId: string,
+    environment: "studio" | "characters" | "observatory" | "archive",
+  ): void {
     app.selectWorld(worldId);
     app.rememberSection(
       environment,
       environment === "studio"
         ? "worlds"
-        : environment === "observatory"
-          ? "relationships"
-          : "library",
+        : environment === "characters"
+          ? "catalog"
+          : environment === "observatory"
+            ? "relationships"
+            : "library",
     );
   }
 
@@ -98,13 +118,17 @@ export function HomeView() {
             </h1>
             <p className="home-hero__lead editorial">
               {t(
-                "One structured place for narrative worlds: construct in the Studio, observe in the Observatory and preserve in the Archive. Every view reads the live platform API.",
+                "One structured place for narrative worlds: construct in the Studio, roleplay in Characters, observe in the Observatory and preserve in the Archive. Every view reads the live platform API.",
               )}
             </p>
             <div className="home-hero__actions">
               <a className="btn" data-variant="primary" href="#/studio/worlds">
                 <Icon name="studio" size={16} />
                 <span className="btn__label">{t("Open Studio")}</span>
+              </a>
+              <a className="btn" data-variant="secondary" href="#/characters/catalog">
+                <Icon name="character" size={16} />
+                <span className="btn__label">{t("Open Characters")}</span>
               </a>
               <a className="btn" data-variant="secondary" href="#/observatory/relationships">
                 <Icon name="observatory" size={16} />
@@ -142,6 +166,18 @@ export function HomeView() {
                 <dt>{t("Contracts")}</dt>
                 <dd className="mono">v{CONTRACT_VERSION}</dd>
               </div>
+              <div>
+                <dt>{t("AI engine")}</dt>
+                <dd data-testid="home-ai-status">
+                  {ai === null ? (
+                    <span className="subtle">{t("Checking")}</span>
+                  ) : ai.configured ? (
+                    <span className="mono">{ai.model}</span>
+                  ) : (
+                    <span className="subtle">{t("Not configured")}</span>
+                  )}
+                </dd>
+              </div>
             </dl>
           </div>
           <div className="home-hero__mark" aria-hidden="true">
@@ -165,7 +201,7 @@ export function HomeView() {
         <section className="home-environments" aria-labelledby="home-environments-title">
           <div className="section-heading">
             <div>
-              <p className="eyebrow">{t("Three perspectives, one shell")}</p>
+              <p className="eyebrow">{t("Four environments, one shell")}</p>
               <h2 id="home-environments-title">{t("Choose how to work")}</h2>
             </div>
           </div>
@@ -182,7 +218,13 @@ export function HomeView() {
                     <Icon name={card.icon} size={22} />
                   </span>
                   <span className="environment-card__index mono">
-                    {card.id === "studio" ? "01" : card.id === "observatory" ? "02" : "03"}
+                    {card.id === "studio"
+                      ? "01"
+                      : card.id === "characters"
+                        ? "02"
+                        : card.id === "observatory"
+                          ? "03"
+                          : "04"}
                   </span>
                 </div>
                 <p className="eyebrow environment-card__eyebrow">{t(card.eyebrow)}</p>
@@ -193,9 +235,11 @@ export function HomeView() {
                     environment:
                       card.id === "studio"
                         ? t("Studio")
-                        : card.id === "observatory"
-                          ? t("Observatory")
-                          : t("Archive"),
+                        : card.id === "characters"
+                          ? t("Characters")
+                          : card.id === "observatory"
+                            ? t("Observatory")
+                            : t("Archive"),
                   })}
                   <Icon name="arrowRight" size={16} />
                 </span>
@@ -234,11 +278,19 @@ export function HomeView() {
               <div className="continue-card__actions">
                 <a
                   className="btn"
+                  data-variant="primary"
+                  href="#/characters/catalog"
+                  onClick={() => openWorldIn(selectedWorld.id, "characters")}
+                >
+                  <span className="btn__label">{t("Open Characters")}</span>
+                </a>
+                <a
+                  className="btn"
                   data-variant="secondary"
                   href="#/studio/characters"
                   onClick={() => openWorldIn(selectedWorld.id, "studio")}
                 >
-                  <span className="btn__label">{t("Characters")}</span>
+                  <span className="btn__label">{t("Edit in Studio")}</span>
                 </a>
                 <a
                   className="btn"
@@ -338,6 +390,12 @@ export function HomeView() {
                     <div className="world-card__links">
                       <a href="#/studio/worlds" onClick={() => openWorldIn(world.id, "studio")}>
                         {t("Studio")}
+                      </a>
+                      <a
+                        href="#/characters/catalog"
+                        onClick={() => openWorldIn(world.id, "characters")}
+                      >
+                        {t("Characters")}
                       </a>
                       <a
                         href="#/observatory/relationships"

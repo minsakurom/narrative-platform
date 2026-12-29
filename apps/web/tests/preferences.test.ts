@@ -21,8 +21,13 @@ import {
 describe("VIS-001 preferences", () => {
   it("uses balanced density and conservative defaults", () => {
     expect(createDefaultPreferences()).toEqual({
-      density: { studio: "balanced", observatory: "balanced", archive: "balanced" },
-      appearance: { textScale: "standard", palette: "obsidian", language: "en" },
+      density: {
+        studio: "balanced",
+        characters: "balanced",
+        observatory: "balanced",
+        archive: "balanced",
+      },
+      appearance: { textScale: "standard", palette: "obsidian", language: "es" },
       navigation: { style: "adaptive" },
       workspace: { restoreLastEnvironment: false },
       accessibility: { motion: "system", strongFocus: false },
@@ -33,6 +38,7 @@ describe("VIS-001 preferences", () => {
       lastSections: {},
       panels: {
         studio: { inspector: false, activity: false },
+        characters: { inspector: false, activity: false },
         observatory: { inspector: false, activity: false },
         archive: { inspector: false, activity: false },
       },
@@ -45,15 +51,25 @@ describe("VIS-001 preferences", () => {
     expect(sanitizePreferences([1, 2, 3])).toEqual(createDefaultPreferences());
 
     const sanitized = sanitizePreferences({
-      density: { studio: "compact", observatory: "diagonal", archive: "spacious" },
+      density: {
+        studio: "compact",
+        characters: "spacious",
+        observatory: "diagonal",
+        archive: "spacious",
+      },
       appearance: { textScale: "huge", palette: "crimson", language: "fr" },
       navigation: { style: "compact" },
       workspace: { restoreLastEnvironment: true },
       accessibility: { motion: "reduced", strongFocus: "yes" },
     });
     expect(sanitized).toEqual({
-      density: { studio: "compact", observatory: "balanced", archive: "spacious" },
-      appearance: { textScale: "standard", palette: "obsidian", language: "en" },
+      density: {
+        studio: "compact",
+        characters: "spacious",
+        observatory: "balanced",
+        archive: "spacious",
+      },
+      appearance: { textScale: "standard", palette: "obsidian", language: "es" },
       navigation: { style: "compact" },
       workspace: { restoreLastEnvironment: true },
       accessibility: { motion: "reduced", strongFocus: false },
@@ -62,7 +78,7 @@ describe("VIS-001 preferences", () => {
     const large = sanitizePreferences({ appearance: { textScale: "large" } });
     expect(large.appearance.textScale).toBe("large");
     expect(large.appearance.palette).toBe("obsidian");
-    expect(large.appearance.language).toBe("en");
+    expect(large.appearance.language).toBe("es");
 
     const personalized = sanitizePreferences({
       appearance: { palette: "tide", language: "es" },
@@ -71,7 +87,7 @@ describe("VIS-001 preferences", () => {
     expect(personalized.appearance.language).toBe("es");
     expect(
       sanitizePreferences({ appearance: { palette: "umber", language: "es-ES" } }).appearance,
-    ).toEqual({ textScale: "standard", palette: "umber", language: "en" });
+    ).toEqual({ textScale: "standard", palette: "umber", language: "es" });
   });
 
   it("parses stored JSON and survives corruption", () => {
@@ -79,10 +95,16 @@ describe("VIS-001 preferences", () => {
     expect(parseStoredPreferences("{not json")).toEqual(createDefaultPreferences());
     const stored = JSON.stringify({
       ...createDefaultPreferences(),
-      density: { studio: "compact", observatory: "spacious", archive: "balanced" },
+      density: {
+        studio: "compact",
+        characters: "compact",
+        observatory: "spacious",
+        archive: "balanced",
+      },
     });
     expect(parseStoredPreferences(stored).density).toEqual({
       studio: "compact",
+      characters: "compact",
       observatory: "spacious",
       archive: "balanced",
     });
@@ -108,6 +130,7 @@ describe("VIS-001 preferences", () => {
       lastSections: { observatory: "timeline" },
       panels: {
         studio: { inspector: true, activity: false },
+        characters: { inspector: true, activity: false },
         observatory: { inspector: true, activity: true },
         archive: { inspector: false, activity: false },
       },
@@ -141,6 +164,7 @@ describe("VIS-001 preferences", () => {
       lastEnvironment: "parallel-universe",
       lastSections: {
         studio: "characters",
+        characters: "conversations",
         observatory: "invalid",
         archive: "events",
         settings: "reference",
@@ -148,6 +172,7 @@ describe("VIS-001 preferences", () => {
       },
       panels: {
         studio: { inspector: true, activity: "yes" },
+        characters: { inspector: true, activity: false },
         observatory: "nope",
         archive: { inspector: 1, activity: true },
         settings: { inspector: true, activity: true },
@@ -156,9 +181,15 @@ describe("VIS-001 preferences", () => {
     expect(context).toEqual({
       worldId: "world-9",
       lastEnvironment: null,
-      lastSections: { studio: "characters", archive: "events", settings: "reference" },
+      lastSections: {
+        studio: "characters",
+        characters: "conversations",
+        archive: "events",
+        settings: "reference",
+      },
       panels: {
         studio: { inspector: true, activity: false },
+        characters: { inspector: true, activity: false },
         observatory: { inspector: false, activity: false },
         archive: { inspector: false, activity: true },
       },

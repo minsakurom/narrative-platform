@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ARCHIVE_SECTIONS,
+  CHARACTERS_SECTIONS,
   DENSITY_ENVIRONMENTS,
   ENVIRONMENTS,
   ENVIRONMENT_DEFINITIONS,
@@ -19,10 +20,17 @@ import {
 } from "../src/navigation/routes";
 
 describe("VIS-001 navigation routes", () => {
-  it("exposes the five product environments in order", () => {
-    expect(ENVIRONMENTS).toEqual(["home", "studio", "observatory", "archive", "settings"]);
+  it("exposes the six product environments in order", () => {
+    expect(ENVIRONMENTS).toEqual([
+      "home",
+      "studio",
+      "characters",
+      "observatory",
+      "archive",
+      "settings",
+    ]);
     expect(ENVIRONMENT_DEFINITIONS.map((item) => item.id)).toEqual([...ENVIRONMENTS]);
-    expect(DENSITY_ENVIRONMENTS).toEqual(["studio", "observatory", "archive"]);
+    expect(DENSITY_ENVIRONMENTS).toEqual(["studio", "characters", "observatory", "archive"]);
   });
 
   it("keeps legacy routes addressable", () => {
@@ -33,7 +41,13 @@ describe("VIS-001 navigation routes", () => {
 
   it("gives each environment non-empty, unique sections", () => {
     const seen = new Set<string>();
-    for (const environment of ["studio", "observatory", "archive", "settings"] as const) {
+    for (const environment of [
+      "studio",
+      "characters",
+      "observatory",
+      "archive",
+      "settings",
+    ] as const) {
       const sections = sectionsFor(environment);
       expect(sections.length).toBeGreaterThan(0);
       expect(defaultSection(environment)).toBe(sections[0]?.id);
@@ -51,6 +65,7 @@ describe("VIS-001 navigation routes", () => {
       "locations",
       "conversations",
     ]);
+    expect(CHARACTERS_SECTIONS.map((item) => item.id)).toEqual(["catalog", "conversations"]);
     expect(OBSERVATORY_SECTIONS.map((item) => item.id)).toEqual([
       "relationships",
       "timeline",
@@ -67,6 +82,7 @@ describe("VIS-001 navigation routes", () => {
     expect(SETTINGS_SECTIONS.map((item) => item.id)).toEqual([
       "appearance",
       "density",
+      "ai",
       "navigation",
       "workspace",
       "accessibility",
@@ -120,12 +136,13 @@ describe("VIS-001 navigation routes", () => {
   it("uses a shared section id only within an environment's own namespace", () => {
     const combined = [
       ...STUDIO_SECTIONS,
+      ...CHARACTERS_SECTIONS,
       ...OBSERVATORY_SECTIONS,
       ...ARCHIVE_SECTIONS,
       ...SETTINGS_SECTIONS,
     ].map((item) => item.id);
-    // `events` intentionally exists in both Observatory and Archive as separate views.
+    // `conversations` exists in Studio and Characters; `events` in Observatory and Archive.
     const duplicates = combined.filter((id, index) => combined.indexOf(id) !== index);
-    expect(duplicates).toEqual(["events"]);
+    expect(duplicates).toEqual(["conversations", "events"]);
   });
 });

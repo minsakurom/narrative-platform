@@ -20,6 +20,7 @@ import {
   type Preferences,
 } from "../preferences/preferences";
 import { useApp } from "../state/app-context";
+import { AiProvidersSection } from "./AiProvidersSection";
 import { ComponentReference } from "./ComponentReference";
 import { PageHeader } from "./shared";
 import { t } from "../i18n";
@@ -161,9 +162,11 @@ export function SettingsView({ section }: { readonly section: string }) {
                       <h2 className="settings-card__title">
                         {environment === "studio"
                           ? t("Studio density")
-                          : environment === "observatory"
-                            ? t("Observatory density")
-                            : t("Archive density")}
+                          : environment === "characters"
+                            ? t("Characters density")
+                            : environment === "observatory"
+                              ? t("Observatory density")
+                              : t("Archive density")}
                       </h2>
                     </div>
                     <Badge tone="bronze">
@@ -175,11 +178,15 @@ export function SettingsView({ section }: { readonly section: string }) {
                       ? t(
                           "Applied to world, story, character and location lists and their dialogs.",
                         )
-                      : environment === "observatory"
-                        ? t("Applied to the relationship table, timeline, events and analysis.")
-                        : t(
-                            "Applied to the catalog tabs, version catalog, event history and sessions.",
-                          )}
+                      : environment === "characters"
+                        ? t(
+                            "Applied to the character catalog, portrait cards and roleplay chat panes.",
+                          )
+                        : environment === "observatory"
+                          ? t("Applied to the relationship table, timeline, events and analysis.")
+                          : t(
+                              "Applied to the catalog tabs, version catalog, event history and sessions.",
+                            )}
                   </p>
                   <ChoiceGroup
                     legend={t("{environment} density options", { environment: t(environment) })}
@@ -457,6 +464,8 @@ export function SettingsView({ section }: { readonly section: string }) {
               </p>
             </div>
           </>
+        ) : section === "ai" ? (
+          <AiProvidersSection />
         ) : section === "reference" ? (
           <ComponentReference />
         ) : (
@@ -465,7 +474,7 @@ export function SettingsView({ section }: { readonly section: string }) {
               eyebrow={t("Settings · Workspace")}
               title={t("Appearance")}
               description={t(
-                "The approved mineral palette and typography system. Appearance options are functional and apply immediately.",
+                "The approved dark violet palette and typography system. Appearance options are functional and apply immediately.",
               )}
             />
             <div className="settings-stack">
@@ -516,8 +525,8 @@ export function SettingsView({ section }: { readonly section: string }) {
                     label: t(LANGUAGE_LABELS[language]),
                     description:
                       language === "en"
-                        ? t("English interface (default).")
-                        : t("Complete Spanish interface, including routes, dialogs and notices."),
+                        ? t("English interface. Spanish is the default language.")
+                        : t("Complete Spanish interface (default), including routes, dialogs and notices."),
                   }))}
                 />
               </section>

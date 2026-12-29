@@ -1,6 +1,6 @@
 # Narrative Platform 2.0 — Implementation Audit
 
-Date: 2026-12-27
+Date: 2026-12-29
 Scope: `apps/web`, `apps/server`, `apps/mobile`, `apps/desktop`, `packages/*`.
 
 This audit is the mandatory starting point for the Narrative Platform 2.0 redesign. It separates what already exists and works from what is partial, absent, or must not be claimed. No feature is described here as available unless it is backed by a real contract, storage, server route and UI path.
@@ -65,6 +65,36 @@ Updated after implementation — see section 7 below.
 
 ## 7. Final implementation status (after 2.0 work)
 
-- **Implemented**: dark violet visual system; six-entry lateral navigation (Inicio, Estudio, Personajes, Observatorio, Archivo, Configuración); visual character catalog with direct chat, portrait URLs via character metadata and monogram fallback; Estudio canvas + managed records; interactive Observatory graph (selection, zoom, pan) and visual timeline from stored events; Archive preservation dashboard with real-counts export; AI provider registry (SQLite + PostgreSQL migration), route set (list/create/update/delete/activate/test/models), model discovery and connection testing against OpenAI-compatible `/models`, active-provider resolution for replies with environment fallback, credentials write-only and redacted; Settings IA panel; documentation files.
-- **Preserved limitations (honest)**: no revision history/diffs (only current versions and immutable events); no streaming AI; no server-side image generation; relationship graph covers characters and locations only (domain constraint); reference image absent from workspace; real PostgreSQL runtime and native mobile verification were not re-run in this pass (SQLite + contract tests cover repository/API paths, and PostgreSQL adapter parity is covered by typecheck/migration definitions).
-- **Environment fallback**: `NARRATIVE_AI_API_KEY` / `NARRATIVE_AI_BASE_URL` / `NARRATIVE_AI_MODEL` still work when no stored provider is active. The fallback remains read-only in UI (shown as environment configuration in AI status).
+Updated 2026-12-29 after implementation and verification.
+
+### Implemented
+
+- **Visual system**: dark default surface with violet accents, semantic tokens under `apps/web/src/styles/tokens.css` with compatibility names kept; presets `obsidian` (default), `basalt`, `umber`, `tide`; Spanish-first copy (`es` default) with accented translations, forms/cards/timeline/graph styling using tokens only.
+- **Navigation**: six top-level environments — Inicio, Estudio, Personajes, Observatorio, Archivo, Configuración — with per-environment sections and preserved legacy routes.
+- **Personajes**: visual character catalog cards (portrait via `metadata.portraitUrl` or monogram fallback, name, summary, status, world, context) and direct chat entry. Selecting a character opens the conversation workspace; the new-conversation dialog stays open while editing fields and saves title, character, story and scene through the real API. Chat messages persist and recover after reload; manual messages, AI reply generation, and canon proposals that require explicit confirmation before applying.
+- **Estudio**: canvas-style world/universe overview with quick entries plus existing managed CRUD tables and dialogs; portrait URL field in character forms.
+- **Observatorio**: interactive SVG relationship graph with selection, zoom in/out/reset, drag pan, context inspector, relationship edit and archive dialogs (characters and locations only, as constrained by the domain); visual timeline with previous/next navigation and focus over real stored events.
+- **Archivo**: preservation dashboard with real loaded/total counts and honest partial-page badge; client-side JSON export of the records actually loaded by the view (with `hasMore` flags and explicit not-a-backup note); Versions view shows current record versions and states that no revision-history endpoint exists; events, sessions and runtime recovery preserved.
+- **Configuración · IA**: server-side provider registry persisted in SQLite and PostgreSQL migrations (`ai_providers`, migration v5); routes to list/create/update/delete providers, activate, test connection and discover models against OpenAI-compatible `/models`; provider types `openai`, `openai-compatible`, `ollama` (Ollama only via its OpenAI-compatible `/v1` endpoints). Active provider is exclusive and resolved per request with environment fallback; deleting the active provider leaves AI unconfigured. API keys are write-only, redacted from DTOs/UI/logs/exports/errors. UI supports validation, loading states, model discovery, manual model entry, temperature/max tokens, connection testing with sanitized failures, activation and deletion. Provider form validation is covered by pure unit tests.
+- **Documentation**: `DOCUMENTATION/AI-PROVIDERS.md`, `DOCUMENTATION/SETUP.md`, updated audit and `.env.example` fallback guidance.
+
+### Verification performed
+
+- `pnpm build:packages`, `pnpm typecheck`, `pnpm lint`: passed.
+- `pnpm test`: passed — web 8 files / 70 tests, server 7 files / 63 tests, storage 7 files / 40 tests, plus package tests.
+- `pnpm test:api`: passed — 2 files / 8 tests.
+- `pnpm --filter @narrative/storage test:db`: passed — 7 files / 40 tests (SQLite and embedded PGlite PostgreSQL-dialect migrations/repository conformance).
+- `pnpm build`: passed for all workspaces, including desktop.
+- Live headless Playwright smoke against Vite dev server + built backend + temporary SQLite database + local mock OpenAI-compatible server: verified Spanish six-environment navigation, character cards with portrait/monogram, direct chat dialog stability while typing/selecting, manual message creation and reload persistence, AI button disabled while unconfigured, provider validation, create/edit/keep-key/clear-key/discover-model/test-connection/activate/delete flows, sanitized failure for an unreachable provider, no API key in DOM or API responses, AI reply through the active stored provider, canon proposal confirmation before persistence, graph node/edge selection, zoom/reset, drag pan, relationship edit (version 2), archive dialog cancel, timeline previous/next over real runtime events, Archive preservation stats and downloaded JSON bundle (counts, `hasMore`, no secret), Versions no-revision-history notice, and zero console errors, page errors, non-abort failed requests or HTTP ≥ 400 responses.
+- A real translation bug was found and fixed during smoke verification: the graph edge "Archive" action and session lifecycle "Archive" command now use the verb key ("Archivar") instead of the environment noun ("Archivo").
+
+### Preserved limitations (honest)
+
+- The visual reference image is absent from the workspace; the implementation follows the written dark/violet direction and makes no pixel-matching claim.
+- No revision-history, diff or rollback API exists. Archive → Versions lists current record versions only and says so; immutable events remain a separate log.
+- AI replies are non-streaming (`chat/completions` only); no server-side image or character-art generation exists.
+- Relationship graph nodes are characters and locations only; stories are not graph nodes because the domain forbids relationship endpoints of other types.
+- Archive export is a client-side snapshot of records loaded on the first fetched page per collection (max 100 each); collections with more records are flagged with `hasMore` and are not claimed complete. It is not a database backup.
+- Real external AI providers (OpenAI, a real Ollama instance) were not contacted during verification. Server tests use a mocked transport and the live smoke used a local mock OpenAI-compatible server; Ollama support is limited to its OpenAI-compatible `/v1` endpoints.
+- No external PostgreSQL server or native mobile/desktop runtime was exercised. Persistence was verified with SQLite and embedded PGlite (PostgreSQL dialect); desktop and mobile were compiled/typechecked as part of the workspace build.
+- Environment fallback via `NARRATIVE_AI_API_KEY` / `NARRATIVE_AI_BASE_URL` / `NARRATIVE_AI_MODEL` still works when no stored provider is active and remains read-only in the UI (shown as environment configuration in AI status).

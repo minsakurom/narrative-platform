@@ -1,11 +1,18 @@
 import type { CharacterDto } from "@narrative/contracts";
 
+export interface CharacterVisualRecord {
+  readonly name: string;
+  readonly metadata: Readonly<Record<string, unknown>>;
+}
+
 /**
  * Portrait URLs are stored in the existing character metadata JSON under
  * `portraitUrl`. Only safe image URLs are rendered; anything else falls back
  * to a monogram.
  */
-export function characterPortraitUrl(character: Pick<CharacterDto, "metadata">): string | null {
+export function characterPortraitUrl(
+  character: Pick<CharacterVisualRecord, "metadata">,
+): string | null {
   const value = character.metadata["portraitUrl"];
   if (typeof value !== "string") return null;
   const trimmed = value.trim();

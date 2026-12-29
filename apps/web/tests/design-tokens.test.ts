@@ -15,15 +15,15 @@ function readStyle(name: string): string {
 }
 
 describe("VIS-001 design tokens", () => {
-  it("pins the approved palette values and roles", () => {
+  it("pins the approved violet-night palette values and roles", () => {
     expect(PALETTE).toEqual({
-      obsidian: "#111210",
-      graphite: "#1C1D19",
-      ash: "#30312B",
-      ivory: "#F0EEE6",
-      bronze: "#C29A68",
-      sage: "#899783",
-      terracotta: "#B97870",
+      obsidian: "#0B0A12",
+      graphite: "#141221",
+      ash: "#2A2540",
+      ivory: "#F4F1FF",
+      bronze: "#A78BFA",
+      sage: "#67E8F9",
+      terracotta: "#FB7185",
     });
     expect(PALETTE_ROLES.map((entry) => entry.name)).toEqual(Object.keys(PALETTE));
     expect(PALETTE_ROLES).toHaveLength(7);
@@ -132,22 +132,22 @@ describe("VIS-001 design tokens", () => {
 
   it("meets WCAG AA contrast for text and interaction colors", () => {
     const pairs: readonly [string, string, string][] = [
-      ["ivory on obsidian", "#F0EEE6", "#111210"],
-      ["ivory on graphite", "#F0EEE6", "#1C1D19"],
-      ["muted text on obsidian", "#bdbab0", "#111210"],
-      ["muted text on graphite", "#bdbab0", "#1C1D19"],
-      ["subtle text on obsidian", "#9c9a90", "#111210"],
-      ["subtle text on graphite", "#9c9a90", "#1C1D19"],
-      ["bronze action on obsidian", "#C29A68", "#111210"],
-      ["bronze action on graphite", "#C29A68", "#1C1D19"],
-      ["action text on bronze", "#17140f", "#C29A68"],
-      ["sage secondary on obsidian", "#899783", "#111210"],
-      ["terracotta on obsidian", "#B97870", "#111210"],
-      ["success on graphite", "#9db594", "#1C1D19"],
-      ["warning on graphite", "#d8b681", "#1C1D19"],
-      ["error on graphite", "#d79a92", "#1C1D19"],
-      ["info on graphite", "#a9b8be", "#1C1D19"],
-      ["focus on obsidian", "#e6c692", "#111210"],
+      ["ivory on obsidian", "#F4F1FF", "#0B0A12"],
+      ["ivory on graphite", "#F4F1FF", "#141221"],
+      ["muted text on obsidian", "#c3bdd9", "#0B0A12"],
+      ["muted text on graphite", "#c3bdd9", "#141221"],
+      ["subtle text on obsidian", "#a29bbf", "#0B0A12"],
+      ["subtle text on graphite", "#a29bbf", "#141221"],
+      ["violet action on obsidian", "#A78BFA", "#0B0A12"],
+      ["violet action on graphite", "#A78BFA", "#141221"],
+      ["action text on violet", "#150f2a", "#A78BFA"],
+      ["cyan secondary on obsidian", "#67E8F9", "#0B0A12"],
+      ["rose category on obsidian", "#FB7185", "#0B0A12"],
+      ["success on graphite", "#86efac", "#141221"],
+      ["warning on graphite", "#fcd34d", "#141221"],
+      ["error on graphite", "#fda4af", "#141221"],
+      ["info on graphite", "#7dd3fc", "#141221"],
+      ["focus on obsidian", "#c4b5fd", "#0B0A12"],
     ];
     for (const [label, foreground, background] of pairs) {
       const ratio = contrastRatio(foreground, background);
@@ -166,7 +166,7 @@ describe("VIS-001 design tokens", () => {
     const tokens = readStyle("tokens.css");
 
     // The Obsidian foundation block remains the :root default.
-    expect(tokens).toMatch(/:root\s*\{[^}]*--color-obsidian:\s*#111210/s);
+    expect(tokens).toMatch(/:root\s*\{[^}]*--color-obsidian:\s*#0b0a12/s);
     for (const palette of APP_PALETTES.slice(1)) {
       const block = tokens.match(
         new RegExp(`\\[data-palette="${palette}"\\]\\s*\\{([^}]*)\\}`, "s"),

@@ -1,110 +1,111 @@
 /*
- * VIS-001 design tokens.
- * Base palette is fixed; semantic tokens are the only values consumed by components.
+ * Narrative Platform 2.0 design tokens.
+ * Dark surfaces by default with violet accents drawn from the foundation palette.
+ * Raw color literals stay confined to this file; components consume semantic tokens.
  */
 :root {
   color-scheme: dark;
 
-  /* Approved palette */
-  --color-obsidian: #111210;
-  --color-graphite: #1c1d19;
-  --color-ash: #30312b;
-  --color-ivory: #f0eee6;
-  --color-bronze: #c29a68;
-  --color-sage: #899783;
-  --color-terracotta: #b97870;
+  /* Foundation palette: deep violet-night surfaces, luminous violet accent. */
+  --color-obsidian: #0b0a12;
+  --color-graphite: #141221;
+  --color-ash: #2a2540;
+  --color-ivory: #f4f1ff;
+  --color-bronze: #a78bfa;
+  --color-sage: #67e8f9;
+  --color-terracotta: #fb7185;
 
   /* Derived surfaces */
   --color-bg: var(--color-obsidian);
   --color-surface: var(--color-graphite);
-  --color-surface-raised: #24251f;
-  --color-surface-sunken: #0c0d0b;
-  --color-surface-selected: #2a2820;
-  --color-overlay: rgba(9, 10, 8, 0.78);
-  --color-overlay-soft: rgba(9, 10, 8, 0.56);
+  --color-surface-raised: #1d1930;
+  --color-surface-sunken: #07060d;
+  --color-surface-selected: #241d3b;
+  --color-overlay: rgba(5, 4, 10, 0.82);
+  --color-overlay-soft: rgba(5, 4, 10, 0.6);
 
   /* Text */
   --color-text: var(--color-ivory);
-  --color-text-muted: #bdbab0;
-  --color-text-subtle: #9c9a90;
-  --color-text-inverse: #17140f;
-  --color-text-on-accent: #17140f;
+  --color-text-muted: #c3bdd9;
+  --color-text-subtle: #a29bbf;
+  --color-text-inverse: #0b0a12;
+  --color-text-on-accent: #150f2a;
 
   /* Borders */
   --color-border: var(--color-ash);
-  --color-border-subtle: #25261f;
-  --color-border-strong: #45463e;
-  --color-border-accent: rgba(194, 154, 104, 0.5);
-  --color-border-success: rgba(137, 151, 131, 0.45);
-  --color-border-warning: rgba(194, 154, 104, 0.48);
-  --color-border-error: rgba(185, 120, 112, 0.48);
-  --color-border-error-strong: rgba(185, 120, 112, 0.5);
-  --color-border-info: rgba(169, 184, 190, 0.4);
+  --color-border-subtle: #201b33;
+  --color-border-strong: #463d68;
+  --color-border-accent: rgba(167, 139, 250, 0.5);
+  --color-border-success: rgba(134, 239, 172, 0.45);
+  --color-border-warning: rgba(251, 191, 36, 0.48);
+  --color-border-error: rgba(251, 113, 133, 0.48);
+  --color-border-error-strong: rgba(251, 113, 133, 0.5);
+  --color-border-info: rgba(125, 211, 252, 0.4);
 
   /* Interaction washes and states */
-  --color-surface-hover: #2b2c26;
-  --color-surface-hover-strong: #20211c;
-  --color-surface-row-hover: #22231f;
-  --color-tint-soft: rgba(240, 238, 230, 0.035);
-  --color-tint: rgba(240, 238, 230, 0.05);
-  --color-tint-strong: rgba(240, 238, 230, 0.07);
-  --color-tint-stronger: rgba(240, 238, 230, 0.1);
-  --color-accent-wash: rgba(194, 154, 104, 0.06);
-  --color-accent-strong: #e6ca9d;
-  --color-accent-badge: #dfc092;
-  --color-error-hover: rgba(185, 120, 112, 0.24);
-  --color-error-solid-border: rgba(185, 120, 112, 0.45);
-  --color-empty-bg: rgba(12, 13, 11, 0.45);
-  --color-code-text: #d8d5c8;
+  --color-surface-hover: #241f38;
+  --color-surface-hover-strong: #191629;
+  --color-surface-row-hover: #1c1830;
+  --color-tint-soft: rgba(244, 241, 255, 0.035);
+  --color-tint: rgba(244, 241, 255, 0.05);
+  --color-tint-strong: rgba(244, 241, 255, 0.07);
+  --color-tint-stronger: rgba(244, 241, 255, 0.1);
+  --color-accent-wash: rgba(167, 139, 250, 0.07);
+  --color-accent-strong: #c4b5fd;
+  --color-accent-badge: #c4b5fd;
+  --color-error-hover: rgba(251, 113, 133, 0.24);
+  --color-error-solid-border: rgba(251, 113, 133, 0.45);
+  --color-empty-bg: rgba(7, 6, 13, 0.45);
+  --color-code-text: #dad5f0;
 
   /* Actions */
   --color-action: var(--color-bronze);
-  --color-action-hover: #d4ae7d;
-  --color-action-active: #a98456;
+  --color-action-hover: #bba2ff;
+  --color-action-active: #8b6cf0;
   --color-action-contrast: var(--color-text-on-accent);
   --color-secondary: var(--color-sage);
-  --color-secondary-hover: #9dab97;
-  --color-secondary-soft: rgba(137, 151, 131, 0.14);
-  --color-accent-soft: rgba(194, 154, 104, 0.12);
-  --color-terracotta-soft: rgba(185, 120, 112, 0.13);
+  --color-secondary-hover: #8ceffb;
+  --color-secondary-soft: rgba(103, 232, 249, 0.12);
+  --color-accent-soft: rgba(167, 139, 250, 0.14);
+  --color-terracotta-soft: rgba(251, 113, 133, 0.13);
 
-  /* semantic statuses */
-  --color-success: #9db594;
-  --color-success-soft: rgba(137, 151, 131, 0.16);
-  --color-warning: #d8b681;
-  --color-warning-soft: rgba(194, 154, 104, 0.16);
-  --color-error: #d79a92;
-  --color-error-soft: rgba(185, 120, 112, 0.16);
-  --color-info: #a9b8be;
-  --color-info-soft: rgba(169, 184, 190, 0.12);
+  /* Semantic statuses */
+  --color-success: #86efac;
+  --color-success-soft: rgba(134, 239, 172, 0.14);
+  --color-warning: #fcd34d;
+  --color-warning-soft: rgba(251, 191, 36, 0.15);
+  --color-error: #fda4af;
+  --color-error-soft: rgba(251, 113, 133, 0.15);
+  --color-info: #7dd3fc;
+  --color-info-soft: rgba(125, 211, 252, 0.12);
 
-  /* focus and selection */
-  --color-focus: #e6c692;
+  /* Focus and selection */
+  --color-focus: #c4b5fd;
   --focus-ring: 2px solid var(--color-focus);
   --focus-offset: 2px;
-  --color-selection-bg: rgba(194, 154, 104, 0.24);
+  --color-selection-bg: rgba(167, 139, 250, 0.28);
   --color-selection-text: var(--color-ivory);
 
-  /* shadows — restrained, no glow */
-  --shadow-1: 0 1px 0 rgba(0, 0, 0, 0.32);
-  --shadow-2: 0 10px 28px rgba(0, 0, 0, 0.34);
-  --shadow-drawer: -12px 0 32px rgba(0, 0, 0, 0.38);
-  --shadow-dialog: 0 22px 60px rgba(0, 0, 0, 0.48);
+  /* Elevation: restrained violet-tinted depth, no glow */
+  --shadow-1: 0 1px 0 rgba(0, 0, 0, 0.42), 0 1px 2px rgba(3, 2, 8, 0.32);
+  --shadow-2: 0 12px 32px rgba(3, 2, 8, 0.46), 0 2px 6px rgba(3, 2, 8, 0.32);
+  --shadow-drawer: -14px 0 36px rgba(3, 2, 8, 0.5);
+  --shadow-dialog: 0 24px 64px rgba(3, 2, 8, 0.62);
 
-  /* motion */
+  /* Motion */
   --motion-fast: 120ms;
   --motion-medium: 180ms;
   --motion-slow: 240ms;
   --motion-ease: cubic-bezier(0.2, 0, 0, 1);
 
-  /* radii — architectural, not bubbly */
+  /* Radii: architectural, softened for layered panels */
   --radius-none: 0;
-  --radius-sm: 3px;
-  --radius-md: 5px;
-  --radius-lg: 8px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
   --radius-pill: 999px;
 
-  /* z-index */
+  /* Z-index */
   --z-base: 1;
   --z-sticky: 20;
   --z-nav: 30;
@@ -113,7 +114,7 @@
   --z-dialog: 80;
   --z-toast: 100;
 
-  /* typography */
+  /* Typography */
   --font-interface:
     "Manrope", "Segoe UI", "Helvetica Neue", Arial, system-ui, -apple-system, sans-serif;
   --font-editorial: "Literata", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
@@ -133,7 +134,7 @@
   --letter-spacing-wide: 0.08em;
   --letter-spacing-wider: 0.13em;
 
-  /* spacing */
+  /* Spacing */
   --space-0: 0;
   --space-1: 4px;
   --space-2: 8px;
@@ -145,7 +146,7 @@
   --space-8: 40px;
   --space-9: 56px;
 
-  /* shell metrics */
+  /* Shell metrics */
   --topbar-height: 54px;
   --global-nav-width: 92px;
   --global-nav-width-compact: 64px;
@@ -157,181 +158,181 @@
 }
 
 /*
- * Optional miniature palette presets. Obsidian remains the untouched default in :root.
- * Each preset overrides the same semantic tokens; raw values stay confined to this file.
+ * Optional palette presets. Obsidian is the default in :root; each preset
+ * overrides the same semantic tokens and keeps raw values inside this file.
  */
 :root[data-palette="basalt"],
 [data-palette="basalt"] {
-  --color-obsidian: #101416;
-  --color-graphite: #1a2023;
-  --color-ash: #2d3639;
-  --color-ivory: #eceff0;
-  --color-bronze: #c4a878;
-  --color-sage: #8aa69c;
-  --color-terracotta: #c0857d;
-  --color-surface-raised: #21292c;
-  --color-surface-sunken: #0b0e10;
-  --color-surface-selected: #253033;
-  --color-overlay: rgba(6, 9, 10, 0.78);
-  --color-overlay-soft: rgba(6, 9, 10, 0.56);
-  --color-text-muted: #b6bdc0;
-  --color-text-subtle: #939da1;
-  --color-text-inverse: #101416;
-  --color-text-on-accent: #14130f;
-  --color-border-subtle: #232c2f;
-  --color-border-strong: #424f53;
-  --color-border-accent: rgba(196, 168, 120, 0.5);
-  --color-border-success: rgba(138, 166, 156, 0.45);
-  --color-border-warning: rgba(196, 168, 120, 0.48);
-  --color-border-error: rgba(192, 133, 125, 0.48);
-  --color-border-error-strong: rgba(192, 133, 125, 0.5);
-  --color-border-info: rgba(160, 192, 200, 0.4);
-  --color-surface-hover: #262f32;
-  --color-surface-hover-strong: #1d2528;
-  --color-surface-row-hover: #1f272a;
-  --color-tint-soft: rgba(236, 239, 240, 0.035);
-  --color-tint: rgba(236, 239, 240, 0.05);
-  --color-tint-strong: rgba(236, 239, 240, 0.07);
-  --color-tint-stronger: rgba(236, 239, 240, 0.1);
-  --color-accent-wash: rgba(196, 168, 120, 0.06);
-  --color-accent-strong: #e8d2ab;
-  --color-accent-badge: #e1c79b;
-  --color-error-hover: rgba(192, 133, 125, 0.24);
-  --color-error-solid-border: rgba(192, 133, 125, 0.45);
-  --color-empty-bg: rgba(11, 14, 16, 0.45);
-  --color-code-text: #d3dbdc;
-  --color-action-hover: #d4bc8c;
-  --color-action-active: #a98f63;
-  --color-secondary-hover: #9db9ae;
-  --color-secondary-soft: rgba(138, 166, 156, 0.14);
-  --color-accent-soft: rgba(196, 168, 120, 0.12);
-  --color-terracotta-soft: rgba(192, 133, 125, 0.13);
-  --color-success: #a4c2b6;
-  --color-success-soft: rgba(138, 166, 156, 0.16);
-  --color-warning: #dcc08d;
-  --color-warning-soft: rgba(196, 168, 120, 0.16);
-  --color-error: #dfaaa3;
-  --color-error-soft: rgba(192, 133, 125, 0.16);
-  --color-info: #a9c0c6;
-  --color-info-soft: rgba(169, 192, 198, 0.12);
-  --color-focus: #d9c193;
-  --color-selection-bg: rgba(196, 168, 120, 0.24);
+  --color-obsidian: #0b1020;
+  --color-graphite: #131a2e;
+  --color-ash: #28344f;
+  --color-ivory: #eef2ff;
+  --color-bronze: #a5b4fc;
+  --color-sage: #67e8f9;
+  --color-terracotta: #fda4af;
+  --color-surface-raised: #1a233b;
+  --color-surface-sunken: #070b16;
+  --color-surface-selected: #202b4a;
+  --color-overlay: rgba(4, 7, 15, 0.82);
+  --color-overlay-soft: rgba(4, 7, 15, 0.6);
+  --color-text-muted: #bfc8e6;
+  --color-text-subtle: #9ba8cc;
+  --color-text-inverse: #0b1020;
+  --color-text-on-accent: #10152a;
+  --color-border-subtle: #1c2742;
+  --color-border-strong: #40507a;
+  --color-border-accent: rgba(165, 180, 252, 0.5);
+  --color-border-success: rgba(134, 239, 172, 0.45);
+  --color-border-warning: rgba(251, 191, 36, 0.48);
+  --color-border-error: rgba(253, 164, 175, 0.48);
+  --color-border-error-strong: rgba(253, 164, 175, 0.5);
+  --color-border-info: rgba(125, 211, 252, 0.4);
+  --color-surface-hover: #202c4a;
+  --color-surface-hover-strong: #172039;
+  --color-surface-row-hover: #1a2440;
+  --color-tint-soft: rgba(238, 242, 255, 0.035);
+  --color-tint: rgba(238, 242, 255, 0.05);
+  --color-tint-strong: rgba(238, 242, 255, 0.07);
+  --color-tint-stronger: rgba(238, 242, 255, 0.1);
+  --color-accent-wash: rgba(165, 180, 252, 0.07);
+  --color-accent-strong: #c7d2fe;
+  --color-accent-badge: #c7d2fe;
+  --color-error-hover: rgba(253, 164, 175, 0.24);
+  --color-error-solid-border: rgba(253, 164, 175, 0.45);
+  --color-empty-bg: rgba(7, 11, 22, 0.45);
+  --color-code-text: #d8e1ff;
+  --color-action-hover: #bcc8ff;
+  --color-action-active: #8394f5;
+  --color-secondary-hover: #8ceffb;
+  --color-secondary-soft: rgba(103, 232, 249, 0.12);
+  --color-accent-soft: rgba(165, 180, 252, 0.14);
+  --color-terracotta-soft: rgba(253, 164, 175, 0.13);
+  --color-success: #86efac;
+  --color-success-soft: rgba(134, 239, 172, 0.14);
+  --color-warning: #fcd34d;
+  --color-warning-soft: rgba(251, 191, 36, 0.15);
+  --color-error: #fda4af;
+  --color-error-soft: rgba(253, 164, 175, 0.15);
+  --color-info: #7dd3fc;
+  --color-info-soft: rgba(125, 211, 252, 0.12);
+  --color-focus: #c7d2fe;
+  --color-selection-bg: rgba(165, 180, 252, 0.28);
 }
 
 :root[data-palette="umber"],
 [data-palette="umber"] {
-  --color-obsidian: #14110e;
-  --color-graphite: #201c17;
-  --color-ash: #373027;
-  --color-ivory: #f2ece1;
-  --color-bronze: #cfa76d;
-  --color-sage: #98a582;
-  --color-terracotta: #c17c6d;
-  --color-surface-raised: #29241d;
-  --color-surface-sunken: #0e0c0a;
-  --color-surface-selected: #2e2820;
-  --color-overlay: rgba(10, 8, 6, 0.78);
-  --color-overlay-soft: rgba(10, 8, 6, 0.56);
-  --color-text-muted: #c1b9ab;
-  --color-text-subtle: #a09787;
-  --color-text-inverse: #17130d;
-  --color-text-on-accent: #17130d;
-  --color-border-subtle: #2b251f;
-  --color-border-strong: #4b4237;
-  --color-border-accent: rgba(207, 167, 109, 0.5);
-  --color-border-success: rgba(152, 165, 130, 0.45);
-  --color-border-warning: rgba(207, 167, 109, 0.48);
-  --color-border-error: rgba(193, 124, 109, 0.48);
-  --color-border-error-strong: rgba(193, 124, 109, 0.5);
-  --color-border-info: rgba(188, 172, 145, 0.4);
-  --color-surface-hover: #2f2821;
-  --color-surface-hover-strong: #23201a;
-  --color-surface-row-hover: #26211b;
-  --color-tint-soft: rgba(242, 236, 225, 0.035);
-  --color-tint: rgba(242, 236, 225, 0.05);
-  --color-tint-strong: rgba(242, 236, 225, 0.07);
-  --color-tint-stronger: rgba(242, 236, 225, 0.1);
-  --color-accent-wash: rgba(207, 167, 109, 0.06);
-  --color-accent-strong: #ebd0a4;
-  --color-accent-badge: #e5c594;
-  --color-error-hover: rgba(193, 124, 109, 0.24);
-  --color-error-solid-border: rgba(193, 124, 109, 0.45);
-  --color-empty-bg: rgba(14, 12, 10, 0.45);
-  --color-code-text: #ddd5c6;
-  --color-action-hover: #ddb883;
-  --color-action-active: #b48f5d;
-  --color-secondary-hover: #aab596;
-  --color-secondary-soft: rgba(152, 165, 130, 0.14);
-  --color-accent-soft: rgba(207, 167, 109, 0.12);
-  --color-terracotta-soft: rgba(193, 124, 109, 0.13);
-  --color-success: #aec09e;
-  --color-success-soft: rgba(152, 165, 130, 0.16);
-  --color-warning: #e0bc86;
-  --color-warning-soft: rgba(207, 167, 109, 0.16);
-  --color-error: #dca398;
-  --color-error-soft: rgba(193, 124, 109, 0.16);
-  --color-info: #c7bca8;
-  --color-info-soft: rgba(199, 188, 168, 0.12);
-  --color-focus: #e3c58f;
-  --color-selection-bg: rgba(207, 167, 109, 0.24);
+  --color-obsidian: #130d15;
+  --color-graphite: #1f1622;
+  --color-ash: #3a2b3e;
+  --color-ivory: #f7eef7;
+  --color-bronze: #d0a8ff;
+  --color-sage: #f0abfc;
+  --color-terracotta: #fda4af;
+  --color-surface-raised: #2a1e2e;
+  --color-surface-sunken: #0c080e;
+  --color-surface-selected: #33233a;
+  --color-overlay: rgba(10, 6, 11, 0.82);
+  --color-overlay-soft: rgba(10, 6, 11, 0.6);
+  --color-text-muted: #d1bfd0;
+  --color-text-subtle: #b09aaf;
+  --color-text-inverse: #130d15;
+  --color-text-on-accent: #1d1128;
+  --color-border-subtle: #2b1e2f;
+  --color-border-strong: #5c4463;
+  --color-border-accent: rgba(208, 168, 255, 0.5);
+  --color-border-success: rgba(134, 239, 172, 0.45);
+  --color-border-warning: rgba(251, 191, 36, 0.48);
+  --color-border-error: rgba(253, 164, 175, 0.48);
+  --color-border-error-strong: rgba(253, 164, 175, 0.5);
+  --color-border-info: rgba(240, 171, 252, 0.4);
+  --color-surface-hover: #302238;
+  --color-surface-hover-strong: #251a29;
+  --color-surface-row-hover: #291d30;
+  --color-tint-soft: rgba(247, 238, 247, 0.035);
+  --color-tint: rgba(247, 238, 247, 0.05);
+  --color-tint-strong: rgba(247, 238, 247, 0.07);
+  --color-tint-stronger: rgba(247, 238, 247, 0.1);
+  --color-accent-wash: rgba(208, 168, 255, 0.07);
+  --color-accent-strong: #e2c7ff;
+  --color-accent-badge: #e2c7ff;
+  --color-error-hover: rgba(253, 164, 175, 0.24);
+  --color-error-solid-border: rgba(253, 164, 175, 0.45);
+  --color-empty-bg: rgba(12, 8, 14, 0.45);
+  --color-code-text: #ead9ea;
+  --color-action-hover: #debfff;
+  --color-action-active: #b88df5;
+  --color-secondary-hover: #f5c2fd;
+  --color-secondary-soft: rgba(240, 171, 252, 0.12);
+  --color-accent-soft: rgba(208, 168, 255, 0.14);
+  --color-terracotta-soft: rgba(253, 164, 175, 0.13);
+  --color-success: #86efac;
+  --color-success-soft: rgba(134, 239, 172, 0.14);
+  --color-warning: #fcd34d;
+  --color-warning-soft: rgba(251, 191, 36, 0.15);
+  --color-error: #fda4af;
+  --color-error-soft: rgba(253, 164, 175, 0.15);
+  --color-info: #f0abfc;
+  --color-info-soft: rgba(240, 171, 252, 0.12);
+  --color-focus: #e2c7ff;
+  --color-selection-bg: rgba(208, 168, 255, 0.28);
 }
 
 :root[data-palette="tide"],
 [data-palette="tide"] {
-  --color-obsidian: #0e1415;
-  --color-graphite: #162022;
-  --color-ash: #283638;
-  --color-ivory: #e9efec;
-  --color-bronze: #c9a877;
-  --color-sage: #86b0a4;
-  --color-terracotta: #c98f83;
-  --color-surface-raised: #1d292b;
-  --color-surface-sunken: #090e0f;
-  --color-surface-selected: #203033;
-  --color-overlay: rgba(6, 10, 11, 0.78);
-  --color-overlay-soft: rgba(6, 10, 11, 0.56);
-  --color-text-muted: #b2c0bd;
-  --color-text-subtle: #8fa09d;
-  --color-text-inverse: #0d1314;
-  --color-text-on-accent: #101413;
-  --color-border-subtle: #213032;
-  --color-border-strong: #3d5152;
-  --color-border-accent: rgba(201, 168, 119, 0.5);
-  --color-border-success: rgba(134, 176, 164, 0.45);
-  --color-border-warning: rgba(201, 168, 119, 0.48);
-  --color-border-error: rgba(201, 143, 131, 0.48);
-  --color-border-error-strong: rgba(201, 143, 131, 0.5);
-  --color-border-info: rgba(154, 190, 196, 0.4);
-  --color-surface-hover: #233234;
-  --color-surface-hover-strong: #1a2426;
-  --color-surface-row-hover: #1b2729;
-  --color-tint-soft: rgba(233, 239, 236, 0.035);
-  --color-tint: rgba(233, 239, 236, 0.05);
-  --color-tint-strong: rgba(233, 239, 236, 0.07);
-  --color-tint-stronger: rgba(233, 239, 236, 0.1);
-  --color-accent-wash: rgba(201, 168, 119, 0.06);
-  --color-accent-strong: #eed4a8;
-  --color-accent-badge: #e5c99e;
-  --color-error-hover: rgba(201, 143, 131, 0.24);
-  --color-error-solid-border: rgba(201, 143, 131, 0.45);
-  --color-empty-bg: rgba(9, 14, 15, 0.45);
-  --color-code-text: #d2ddda;
-  --color-action-hover: #d9bb8b;
-  --color-action-active: #aa8d61;
-  --color-secondary-hover: #9bc2b7;
-  --color-secondary-soft: rgba(134, 176, 164, 0.14);
-  --color-accent-soft: rgba(201, 168, 119, 0.12);
-  --color-terracotta-soft: rgba(201, 143, 131, 0.13);
-  --color-success: #9fc2b8;
-  --color-success-soft: rgba(134, 176, 164, 0.16);
-  --color-warning: #ddc08f;
-  --color-warning-soft: rgba(201, 168, 119, 0.16);
-  --color-error: #e2aca3;
-  --color-error-soft: rgba(201, 143, 131, 0.16);
-  --color-info: #a8c4c8;
-  --color-info-soft: rgba(168, 196, 200, 0.12);
-  --color-focus: #dfc698;
-  --color-selection-bg: rgba(201, 168, 119, 0.24);
+  --color-obsidian: #091116;
+  --color-graphite: #101e26;
+  --color-ash: #213743;
+  --color-ivory: #eaf6f7;
+  --color-bronze: #a5c8ff;
+  --color-sage: #99f6e4;
+  --color-terracotta: #fda4af;
+  --color-surface-raised: #162832;
+  --color-surface-sunken: #050a0e;
+  --color-surface-selected: #1c3440;
+  --color-overlay: rgba(3, 7, 10, 0.82);
+  --color-overlay-soft: rgba(3, 7, 10, 0.6);
+  --color-text-muted: #b4ced2;
+  --color-text-subtle: #91b0b6;
+  --color-text-inverse: #091116;
+  --color-text-on-accent: #0d1a2e;
+  --color-border-subtle: #172b35;
+  --color-border-strong: #355666;
+  --color-border-accent: rgba(165, 200, 255, 0.5);
+  --color-border-success: rgba(153, 246, 228, 0.45);
+  --color-border-warning: rgba(251, 191, 36, 0.48);
+  --color-border-error: rgba(253, 164, 175, 0.48);
+  --color-border-error-strong: rgba(253, 164, 175, 0.5);
+  --color-border-info: rgba(153, 246, 228, 0.4);
+  --color-surface-hover: #1b323d;
+  --color-surface-hover-strong: #13252e;
+  --color-surface-row-hover: #152a33;
+  --color-tint-soft: rgba(234, 246, 247, 0.035);
+  --color-tint: rgba(234, 246, 247, 0.05);
+  --color-tint-strong: rgba(234, 246, 247, 0.07);
+  --color-tint-stronger: rgba(234, 246, 247, 0.1);
+  --color-accent-wash: rgba(165, 200, 255, 0.07);
+  --color-accent-strong: #c4dcff;
+  --color-accent-badge: #c4dcff;
+  --color-error-hover: rgba(253, 164, 175, 0.24);
+  --color-error-solid-border: rgba(253, 164, 175, 0.45);
+  --color-empty-bg: rgba(5, 10, 14, 0.45);
+  --color-code-text: #d3e7ea;
+  --color-action-hover: #bfdcff;
+  --color-action-active: #87b3f5;
+  --color-secondary-hover: #b3f9ee;
+  --color-secondary-soft: rgba(153, 246, 228, 0.12);
+  --color-accent-soft: rgba(165, 200, 255, 0.14);
+  --color-terracotta-soft: rgba(253, 164, 175, 0.13);
+  --color-success: #99f6e4;
+  --color-success-soft: rgba(153, 246, 228, 0.14);
+  --color-warning: #fcd34d;
+  --color-warning-soft: rgba(251, 191, 36, 0.15);
+  --color-error: #fda4af;
+  --color-error-soft: rgba(253, 164, 175, 0.15);
+  --color-info: #99f6e4;
+  --color-info-soft: rgba(153, 246, 228, 0.12);
+  --color-focus: #c4dcff;
+  --color-selection-bg: rgba(165, 200, 255, 0.28);
 }
 
 /* Density defaults: balanced. Explicit selector allows per-environment overrides. */
@@ -430,7 +431,7 @@
 [data-focus="strong"] :focus-visible {
   outline-width: 3px;
   outline-offset: 3px;
-  box-shadow: 0 0 0 6px rgba(230, 198, 146, 0.28);
+  box-shadow: 0 0 0 6px rgba(196, 181, 253, 0.28);
 }
 
 @media (prefers-reduced-motion: reduce) {

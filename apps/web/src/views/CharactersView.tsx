@@ -57,7 +57,10 @@ export function CharactersView({ section }: { readonly section: string }) {
   );
   const events = useApiResource(eventsLoader);
 
-  const worlds = workspace.state.status === "success" ? workspace.state.data.worlds.items : [];
+  const worlds = useMemo(
+    () => (workspace.state.status === "success" ? workspace.state.data.worlds.items : []),
+    [workspace.state],
+  );
   const worldNames = useMemo(
     () => new Map(worlds.map((world) => [world.id, world.name])),
     [worlds],
@@ -71,6 +74,12 @@ export function CharactersView({ section }: { readonly section: string }) {
         : [],
     [characters.state],
   );
+  const charactersTotal =
+    characters.state.status === "success" ? characters.state.data.total : 0;
+  const charactersHasMore =
+    characters.state.status === "success" ? characters.state.data.hasMore : false;
+  const loadedCharacterCount =
+    characters.state.status === "success" ? characters.state.data.items.length : 0;
   const focused =
     focusedId !== null ? (allCharacters.find((item) => item.id === focusedId) ?? null) : null;
 
@@ -378,14 +387,14 @@ export function CharactersView({ section }: { readonly section: string }) {
               <p className="subtle table-note">
                 {t(
                   "Showing {n} of {m} active characters. Cards read live records from the selected worlds; no placeholder or fabricated characters are displayed.",
-                  { n: visible.length, m: characters.state.data.total },
+                  { n: visible.length, m: charactersTotal },
                 )}
               </p>
-              {characters.state.data.hasMore ? (
+              {charactersHasMore ? (
                 <p className="subtle table-note">
                   {t("Showing the first {n} of {m} characters.", {
-                    n: characters.state.data.items.length,
-                    m: characters.state.data.total,
+                    n: loadedCharacterCount,
+                    m: charactersTotal,
                   })}
                 </p>
               ) : null}

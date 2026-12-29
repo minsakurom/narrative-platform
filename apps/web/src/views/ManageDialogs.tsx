@@ -340,7 +340,7 @@ export function EditCharacterDialog({
       return { ok: false, message: t("A current state label is required.") };
     }
     try {
-      const nextMetadata: Record<string, unknown> = { ...character.metadata };
+      const nextMetadata = { ...character.metadata };
       const trimmedPortrait = portraitUrl.trim();
       if (trimmedPortrait.length > 0) {
         nextMetadata["portraitUrl"] = trimmedPortrait;

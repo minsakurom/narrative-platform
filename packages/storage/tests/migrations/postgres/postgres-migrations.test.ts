@@ -50,6 +50,7 @@ describe("PostgreSQL migrations (executed on embedded PGlite)", () => {
           "stories",
           "sessions",
           "events",
+          "ai_providers",
         ]),
       );
     } finally {

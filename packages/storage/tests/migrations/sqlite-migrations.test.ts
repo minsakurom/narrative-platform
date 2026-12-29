@@ -31,6 +31,7 @@ describe("SQLite migrations", () => {
           "stories",
           "sessions",
           "events",
+          "ai_providers",
         ]),
       );
 

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import type {
   CharacterDto,
   EntityType,
@@ -484,6 +492,9 @@ function RelationshipsSection({
                   characters={data.characters.items}
                   locations={data.locations.items}
                   relationships={data.relationships.items}
+                  onSelect={onSelect}
+                  onEdit={(relationship) => setEditing(relationship)}
+                  onArchive={(relationship) => setArchiving(relationship)}
                 />
                 <SearchField
                   label={t("Search relationships")}
@@ -577,11 +588,24 @@ function RelationshipGraph({
   characters,
   locations,
   relationships,
+  onSelect,
+  onEdit,
+  onArchive,
 }: {
   readonly characters: readonly CharacterDto[];
   readonly locations: readonly LocationDto[];
   readonly relationships: readonly RelationshipDto[];
+  readonly onSelect: (relationship: RelationshipDto) => void;
+  readonly onEdit: (relationship: RelationshipDto) => void;
+  readonly onArchive: (relationship: RelationshipDto) => void;
 }) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const dragState = useRef<{ pointerId: number; startX: number; startY: number; panX: number; panY: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
   const nodes = useMemo(
     () => [
       ...characters.map((character) => ({
@@ -642,8 +666,113 @@ function RelationshipGraph({
     )
     .join("; ");
 
+  const selectedNode = nodes.find((node) => node.key === selectedNodeKey) ?? null;
+  const selectedEdge =
+    graphEdges.find((edge) => edge.relationship.id === selectedEdgeId) ?? null;
+  const nodeEdges =
+    selectedNode !== null
+      ? graphEdges.filter(
+          (edge) =>
+            edge.relationship.sourceEntityId === selectedNode.id ||
+            edge.relationship.targetEntityId === selectedNode.id,
+        )
+      : [];
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+
+  function clampZoom(value: number): number {
+    return Math.min(2.5, Math.max(0.6, Math.round(value * 100) / 100));
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<SVGSVGElement>): void {
+    if (event.button !== 0) return;
+    dragState.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragging(true);
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<SVGSVGElement>): void {
+    const state = dragState.current;
+    if (state === null || state.pointerId !== event.pointerId) return;
+    const scaleX = width / (event.currentTarget.clientWidth || width);
+    const scaleY = height / (event.currentTarget.clientHeight || height);
+    const nextX = state.panX + (event.clientX - state.startX) * scaleX;
+    const nextY = state.panY + (event.clientY - state.startY) * scaleY;
+    setPan({
+      x: Math.max(-width, Math.min(width, nextX)),
+      y: Math.max(-height, Math.min(height, nextY)),
+    });
+  }
+
+  function endDrag(event: ReactPointerEvent<SVGSVGElement>): void {
+    if (dragState.current?.pointerId !== event.pointerId) return;
+    dragState.current = null;
+    setDragging(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function renderEdgeActions(relationship: RelationshipDto): ReactNode {
+    return (
+      <span className="graph-inspector__actions">
+        <Button variant="secondary" size="sm" icon="inspector" onClick={() => onSelect(relationship)}>
+          {t("Inspect")}
+        </Button>
+        <Button variant="secondary" size="sm" icon="edit" onClick={() => onEdit(relationship)}>
+          {t("Edit")}
+        </Button>
+        <Button variant="ghost" size="sm" icon="archive" onClick={() => onArchive(relationship)}>
+          {t("Archive (verb)")}
+        </Button>
+      </span>
+    );
+  }
+
   return (
-    <figure className="graph-figure">
+    <figure className="graph-figure" data-testid="relationship-graph">
+      <div className="graph-toolbar">
+        <div className="graph-toolbar__group" role="group" aria-label={t("Graph zoom")}>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={t("Zoom out")}
+            disabled={zoom <= 0.6}
+            onClick={() => setZoom((value) => clampZoom(value - 0.2))}
+          >
+            <span aria-hidden="true">-</span>
+          </Button>
+          <span className="mono graph-toolbar__zoom" data-testid="graph-zoom">
+            {Math.round(zoom * 100)}%
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="plus"
+            aria-label={t("Zoom in")}
+            disabled={zoom >= 2.5}
+            onClick={() => setZoom((value) => clampZoom(value + 0.2))}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setZoom(1);
+              setPan({ x: 0, y: 0 });
+            }}
+          >
+            {t("Reset view")}
+          </Button>
+        </div>
+        <p className="subtle graph-toolbar__hint">
+          {t("Drag the canvas to pan. Select a node or connection to inspect and edit its records.")}
+        </p>
+      </div>
       <div className="graph-figure__canvas">
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -652,6 +781,11 @@ function RelationshipGraph({
             nodes: nodes.length,
             connections: graphEdges.length,
           })}
+          data-dragging={dragging ? "true" : undefined}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
         >
           <desc>{describedBy.length > 0 ? describedBy : t("No connections drawn.")}</desc>
           <defs>
@@ -667,76 +801,217 @@ function RelationshipGraph({
               <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--color-sage)" />
             </marker>
           </defs>
-          {graphEdges.map(({ relationship, source, target }) => {
-            const self = relationship.sourceEntityId === relationship.targetEntityId;
-            const path = self
-              ? `M ${source.x} ${source.y - 12} C ${source.x + 34} ${source.y - 48}, ${source.x - 34} ${source.y - 48}, ${source.x} ${source.y - 12}`
-              : `M ${source.x} ${source.y} L ${target.x} ${target.y}`;
-            const midX = self ? source.x : (source.x + target.x) / 2;
-            const midY = self ? source.y - 46 : (source.y + target.y) / 2;
-            return (
-              <g key={relationship.id} className="graph-edge">
-                <path
-                  d={path}
-                  fill="none"
-                  stroke="var(--color-sage)"
-                  strokeWidth="1.4"
-                  strokeOpacity="0.72"
-                  markerEnd={relationship.directed && !self ? "url(#graph-arrow)" : undefined}
-                />
-                <text
-                  x={midX}
-                  y={midY - 4}
-                  textAnchor="middle"
-                  fontSize="10"
-                  fill="var(--color-text-subtle)"
-                  fontFamily="var(--font-mono)"
+          <g transform={`translate(${pan.x} ${pan.y}) scale(${zoom})`}>
+            {graphEdges.map(({ relationship, source, target }) => {
+              const self = relationship.sourceEntityId === relationship.targetEntityId;
+              const path = self
+                ? `M ${source.x} ${source.y - 12} C ${source.x + 34} ${source.y - 48}, ${source.x - 34} ${source.y - 48}, ${source.x} ${source.y - 12}`
+                : `M ${source.x} ${source.y} L ${target.x} ${target.y}`;
+              const midX = self ? source.x : (source.x + target.x) / 2;
+              const midY = self ? source.y - 46 : (source.y + target.y) / 2;
+              const edgeSelected = selectedEdgeId === relationship.id;
+              return (
+                <g
+                  key={relationship.id}
+                  className="graph-edge"
+                  data-selected={edgeSelected ? "true" : undefined}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setSelectedEdgeId(relationship.id);
+                    setSelectedNodeKey(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelectedEdgeId(relationship.id);
+                      setSelectedNodeKey(null);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t("{type}: {source} → {target}", {
+                    type: t(relationship.relationshipType),
+                    source: nodeById.get(relationship.sourceEntityId)?.name ?? relationship.sourceEntityId,
+                    target: nodeById.get(relationship.targetEntityId)?.name ?? relationship.targetEntityId,
+                  })}
                 >
-                  {t(relationship.relationshipType)}
-                </text>
-              </g>
-            );
-          })}
-          {nodes.map((node) => {
-            const position = positions.get(node.id);
-            if (position === undefined) return null;
-            return (
-              <g
-                key={node.key}
-                className="graph-node"
-                data-node-type={node.type}
-                transform={`translate(${position.x} ${position.y})`}
-              >
-                <title>
-                  {node.type}: {node.name}
-                </title>
-                <circle
-                  r="17"
-                  fill="var(--color-graphite)"
-                  stroke={
-                    node.type === "character" ? "var(--color-bronze)" : "var(--color-terracotta)"
-                  }
-                  strokeWidth="1.6"
-                />
-                <circle
-                  r="4"
-                  fill={
-                    node.type === "character" ? "var(--color-bronze)" : "var(--color-terracotta)"
-                  }
-                />
-                <text
-                  y="33"
-                  textAnchor="middle"
-                  fontSize="11"
-                  fill="var(--color-text)"
-                  fontFamily="var(--font-interface)"
+                  <path d={path} fill="none" stroke="transparent" strokeWidth="14" />
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke={edgeSelected ? "var(--color-action)" : "var(--color-sage)"}
+                    strokeWidth={edgeSelected ? "2.4" : "1.4"}
+                    strokeOpacity={edgeSelected ? "1" : "0.72"}
+                    markerEnd={relationship.directed && !self ? "url(#graph-arrow)" : undefined}
+                  />
+                  <text
+                    x={midX}
+                    y={midY - 4}
+                    textAnchor="middle"
+                    fontSize="10"
+                    fill="var(--color-text-subtle)"
+                    fontFamily="var(--font-mono)"
+                  >
+                    {t(relationship.relationshipType)}
+                  </text>
+                </g>
+              );
+            })}
+            {nodes.map((node) => {
+              const position = positions.get(node.id);
+              if (position === undefined) return null;
+              const nodeSelected = selectedNodeKey === node.key;
+              return (
+                <g
+                  key={node.key}
+                  className="graph-node"
+                  data-node-type={node.type}
+                  data-selected={nodeSelected ? "true" : undefined}
+                  transform={`translate(${position.x} ${position.y})`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setSelectedNodeKey(node.key);
+                    setSelectedEdgeId(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setSelectedNodeKey(node.key);
+                      setSelectedEdgeId(null);
+                    }
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t("{type}: {name}", { type: t(node.type), name: node.name })}
+                  aria-pressed={nodeSelected}
                 >
-                  {node.name.length > 20 ? `${node.name.slice(0, 19)}…` : node.name}
-                </text>
-              </g>
-            );
-          })}
+                  <title>
+                    {t(node.type)}: {node.name}
+                  </title>
+                  <circle
+                    r="17"
+                    fill="var(--color-graphite)"
+                    stroke={
+                      nodeSelected
+                        ? "var(--color-action)"
+                        : node.type === "character"
+                          ? "var(--color-bronze)"
+                          : "var(--color-terracotta)"
+                    }
+                    strokeWidth={nodeSelected ? "3" : "1.6"}
+                  />
+                  <circle
+                    r="4"
+                    fill={
+                      node.type === "character" ? "var(--color-bronze)" : "var(--color-terracotta)"
+                    }
+                  />
+                  <text
+                    y="33"
+                    textAnchor="middle"
+                    fontSize="11"
+                    fill="var(--color-text)"
+                    fontFamily="var(--font-interface)"
+                  >
+                    {node.name.length > 20 ? `${node.name.slice(0, 19)}.` : node.name}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
         </svg>
+      </div>
+      <div className="graph-inspector" data-testid="graph-inspector" role="region" aria-live="polite">
+        {selectedNode !== null ? (
+          <>
+            <div className="graph-inspector__head">
+              <div>
+                <p className="eyebrow">{t(selectedNode.type)}</p>
+                <h3 className="graph-inspector__title editorial">{selectedNode.name}</h3>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedNodeKey(null)}
+              >
+                {t("Clear selection")}
+              </Button>
+            </div>
+            <p className="subtle">
+              {t("{count} stored relationship(s) touch this node.", { count: nodeEdges.length })}
+            </p>
+            {nodeEdges.length === 0 ? (
+              <p className="muted">{t("No stored relationships touch this node.")}</p>
+            ) : (
+              <ul className="graph-inspector__edges">
+                {nodeEdges.map(({ relationship }) => {
+                  const otherId =
+                    relationship.sourceEntityId === selectedNode.id
+                      ? relationship.targetEntityId
+                      : relationship.sourceEntityId;
+                  const other = nodeById.get(otherId);
+                  return (
+                    <li key={relationship.id} className="graph-inspector__edge">
+                      <div>
+                        <p className="graph-inspector__edge-title">
+                          <Badge tone="sage">{t(relationship.relationshipType)}</Badge>{" "}
+                          {other?.name ?? otherId}
+                        </p>
+                        <p className="subtle mono graph-inspector__edge-meta">
+                          v{relationship.version} {"·"} {relationship.directed ? t("Directed") : t("Undirected")}
+                        </p>
+                      </div>
+                      {renderEdgeActions(relationship)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <span className="graph-inspector__actions">
+              {selectedNode.type === "character" ? (
+                <a className="btn" data-variant="secondary" data-size="sm" href="#/characters/catalog">
+                  <span className="btn__label">{t("Open Characters")}</span>
+                </a>
+              ) : (
+                <a className="btn" data-variant="secondary" data-size="sm" href="#/studio/locations">
+                  <span className="btn__label">{t("Open Studio · Locations")}</span>
+                </a>
+              )}
+            </span>
+          </>
+        ) : selectedEdge !== null ? (
+          <>
+            <div className="graph-inspector__head">
+              <div>
+                <p className="eyebrow">{t("Relationship")}</p>
+                <h3 className="graph-inspector__title editorial">
+                  {t(selectedEdge.relationship.relationshipType)}
+                </h3>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setSelectedEdgeId(null)}>
+                {t("Clear selection")}
+              </Button>
+            </div>
+            <p className="muted">
+              {nodeById.get(selectedEdge.relationship.sourceEntityId)?.name ??
+                selectedEdge.relationship.sourceEntityId}
+              {" → "}
+              {nodeById.get(selectedEdge.relationship.targetEntityId)?.name ??
+                selectedEdge.relationship.targetEntityId}
+            </p>
+            <p className="subtle mono">
+              {selectedEdge.relationship.directed ? t("Directed") : t("Undirected")} {"·"} v
+              {selectedEdge.relationship.version}
+            </p>
+            {renderEdgeActions(selectedEdge.relationship)}
+          </>
+        ) : (
+          <p className="muted">
+            {t("Select a character, location or connection in the graph to inspect its stored relationships.")}
+          </p>
+        )}
       </div>
       <figcaption className="graph-figure__caption">
         <span>
@@ -925,6 +1200,7 @@ function TimelineSection({ onSelect }: { readonly onSelect: (event: EventDto) =>
   const app = useApp();
   const { client, selectedWorld, selectedWorldId } = app;
   const [query, setQuery] = useState("");
+  const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
   const loader = useCallback(
     (signal: AbortSignal) => {
       if (selectedWorldId === null) return Promise.reject(new Error(t("No world selected")));
@@ -946,6 +1222,21 @@ function TimelineSection({ onSelect }: { readonly onSelect: (event: EventDto) =>
       event.eventType.toLowerCase().includes(normalized) ||
       JSON.stringify(event.payload).toLowerCase().includes(normalized),
   );
+  const focusedIndex = visible.findIndex((event) => event.id === focusedEventId);
+  const focusedEvent = focusedIndex >= 0 ? (visible[focusedIndex] ?? null) : null;
+
+  function focusEvent(event: EventDto): void {
+    setFocusedEventId(event.id);
+    onSelect(event);
+  }
+
+  function step(delta: number): void {
+    if (visible.length === 0) return;
+    const base = focusedIndex >= 0 ? focusedIndex : 0;
+    const nextIndex = Math.max(0, Math.min(visible.length - 1, base + delta));
+    const next = visible[nextIndex];
+    if (next !== undefined) focusEvent(next);
+  }
 
   return (
     <div className="page" data-testid="observatory-timeline">
@@ -982,12 +1273,63 @@ function TimelineSection({ onSelect }: { readonly onSelect: (event: EventDto) =>
               />
             ) : (
               <>
-                <SearchField
-                  label={t("Search timeline")}
-                  value={query}
-                  onChange={setQuery}
-                  placeholder={t("Filter by event type or payload text")}
-                />
+                <div className="timeline-controls">
+                  <SearchField
+                    label={t("Search timeline")}
+                    value={query}
+                    onChange={(next) => {
+                      setQuery(next);
+                      setFocusedEventId(null);
+                    }}
+                    placeholder={t("Filter by event type or payload text")}
+                  />
+                  <div className="timeline-controls__nav" role="group" aria-label={t("Timeline navigation")}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={visible.length === 0 || focusedIndex <= 0}
+                      onClick={() => step(-1)}
+                    >
+                      {t("Previous event")}
+                    </Button>
+                    <span className="subtle mono" data-testid="timeline-position">
+                      {focusedEvent !== null
+                        ? t("{position} of {total}", {
+                            position: focusedIndex + 1,
+                            total: visible.length,
+                          })
+                        : t("{total} event(s)", { total: visible.length })}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={visible.length === 0 || focusedIndex >= visible.length - 1}
+                      onClick={() => step(1)}
+                    >
+                      {t("Next event")}
+                    </Button>
+                  </div>
+                </div>
+                {focusedEvent !== null ? (
+                  <div className="timeline-focus" data-testid="timeline-focus">
+                    <div>
+                      <p className="eyebrow">{t("Focused event")}</p>
+                      <p className="mono timeline-focus__type">{focusedEvent.eventType}</p>
+                      <p className="subtle">
+                        {formatTimestamp(focusedEvent.occurredAt)} {"·"} {t("seq")}{" "}
+                        {focusedEvent.sequence}
+                      </p>
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon="inspector"
+                      onClick={() => onSelect(focusedEvent)}
+                    >
+                      {t("Inspect event")}
+                    </Button>
+                  </div>
+                ) : null}
                 {visible.length === 0 ? (
                   <p className="subtle">{t("No timeline entries match this filter.")}</p>
                 ) : (
@@ -997,7 +1339,8 @@ function TimelineSection({ onSelect }: { readonly onSelect: (event: EventDto) =>
                         <button
                           type="button"
                           className="timeline-item"
-                          onClick={() => onSelect(event)}
+                          data-selected={event.id === focusedEventId ? "true" : undefined}
+                          onClick={() => focusEvent(event)}
                         >
                           <span className="timeline-item__marker" aria-hidden="true" />
                           <span className="timeline-item__time mono">
