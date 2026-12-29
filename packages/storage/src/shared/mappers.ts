@@ -1,11 +1,20 @@
 import {
+  type AiProvider,
+  type AiProviderType,
+  type CanonChange,
+  type CanonProposal,
+  type CanonProposalStatus,
   type Character,
   type CharacterState,
+  type Conversation,
+  type ConversationStatus,
   type EntityType,
   type Event,
   type JsonObject,
   type Location,
   type LocationType,
+  type Message,
+  type MessageRole,
   type PersonalityProfile,
   type RelatedEntityRef,
   type Relationship,
@@ -241,6 +250,122 @@ export function mapSessionRow(row: SessionRow): Session {
     createdAt: row.createdAt,
     startedAt: row.startedAt,
     modifiedAt: row.modifiedAt,
+    version: row.version,
+  };
+}
+
+export interface ConversationRow {
+  readonly id: string;
+  readonly worldId: string;
+  readonly characterId: string;
+  readonly storyId: string | null;
+  readonly title: string;
+  readonly scene: string;
+  readonly status: string;
+  readonly metadataJson: string | JsonObject;
+  readonly createdAt: string;
+  readonly modifiedAt: string;
+  readonly archivedAt: string | null;
+  readonly version: number;
+}
+
+export interface MessageRow {
+  readonly id: string;
+  readonly conversationId: string;
+  readonly sequence: number;
+  readonly role: string;
+  readonly authorName: string;
+  readonly content: string;
+  readonly metadataJson: string | JsonObject;
+  readonly createdAt: string;
+}
+
+export interface CanonProposalRow {
+  readonly id: string;
+  readonly conversationId: string;
+  readonly worldId: string;
+  readonly messageId: string;
+  readonly summary: string;
+  readonly changesJson: string | readonly CanonChange[];
+  readonly status: string;
+  readonly createdAt: string;
+  readonly resolvedAt: string | null;
+  readonly version: number;
+}
+
+export function mapConversationRow(row: ConversationRow): Conversation {
+  return {
+    id: row.id,
+    worldId: row.worldId,
+    characterId: row.characterId,
+    storyId: row.storyId,
+    title: row.title,
+    scene: row.scene,
+    status: row.status as ConversationStatus,
+    metadata: parseJsonField<JsonObject>(row.metadataJson),
+    createdAt: row.createdAt,
+    modifiedAt: row.modifiedAt,
+    archivedAt: row.archivedAt,
+    version: row.version,
+  };
+}
+
+export function mapMessageRow(row: MessageRow): Message {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    sequence: row.sequence,
+    role: row.role as MessageRole,
+    authorName: row.authorName,
+    content: row.content,
+    metadata: parseJsonField<JsonObject>(row.metadataJson),
+    createdAt: row.createdAt,
+  };
+}
+
+export function mapCanonProposalRow(row: CanonProposalRow): CanonProposal {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    worldId: row.worldId,
+    messageId: row.messageId,
+    summary: row.summary,
+    changes: parseJsonField<readonly CanonChange[]>(row.changesJson),
+    status: row.status as CanonProposalStatus,
+    createdAt: row.createdAt,
+    resolvedAt: row.resolvedAt,
+    version: row.version,
+  };
+}
+
+export interface AiProviderRow {
+  readonly id: string;
+  readonly name: string;
+  readonly providerType: string;
+  readonly baseUrl: string;
+  readonly apiKey: string | null;
+  readonly model: string;
+  readonly temperature: number;
+  readonly maxTokens: number | null;
+  readonly isActive: number | boolean;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly version: number;
+}
+
+export function mapAiProviderRow(row: AiProviderRow): AiProvider {
+  return {
+    id: row.id,
+    name: row.name,
+    providerType: row.providerType as AiProviderType,
+    baseUrl: row.baseUrl,
+    apiKey: row.apiKey,
+    model: row.model,
+    temperature: row.temperature,
+    maxTokens: row.maxTokens,
+    isActive: Boolean(row.isActive),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
     version: row.version,
   };
 }

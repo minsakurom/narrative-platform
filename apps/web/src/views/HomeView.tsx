@@ -24,30 +24,27 @@ interface EnvironmentCard {
 const ENVIRONMENT_CARDS: readonly EnvironmentCard[] = [
   {
     id: "studio",
-    label: t("Creative Studio"),
+    label: "Creative Studio",
     icon: "studio",
-    eyebrow: t("Construct"),
-    description: t(
+    eyebrow: "Construct",
+    description:
       "Create and shape universes, worlds, stories, characters and locations. Selection opens the entity inspector.",
-    ),
   },
   {
     id: "observatory",
-    label: t("Observatory"),
+    label: "Observatory",
     icon: "observatory",
-    eyebrow: t("Analyze"),
-    description: t(
+    eyebrow: "Analyze",
+    description:
       "Read the relationship graph, timeline, events and descriptive analysis derived from the stored records.",
-    ),
   },
   {
     id: "archive",
-    label: t("World Archive"),
+    label: "World Archive",
     icon: "archive",
-    eyebrow: t("Preserve"),
-    description: t(
+    eyebrow: "Preserve",
+    description:
       "Consult the catalog, current version numbers, immutable event history and session recovery.",
-    ),
   },
 ];
 

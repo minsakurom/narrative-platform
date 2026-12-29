@@ -49,6 +49,7 @@ describe("VIS-001 navigation routes", () => {
       "stories",
       "characters",
       "locations",
+      "conversations",
     ]);
     expect(OBSERVATORY_SECTIONS.map((item) => item.id)).toEqual([
       "relationships",

@@ -1,28 +1,38 @@
 import {
   archiveCharacter,
+  archiveConversation,
   archiveLocation,
   archiveRelationship,
   archiveStory,
   archiveUniverse,
   archiveWorld,
   assertCharacterLocationInWorld,
+  assertConversationActive,
   assertEventRelatedEntityInWorld,
   assertEventSessionMatchesWorld,
   assertRelationshipEndpointsInWorld,
   assertSessionMatchesStory,
   MAX_EVENT_SEQUENCE,
+  MAX_MESSAGE_SEQUENCE,
   assertWorldIsActive,
   assertWorldUniverseReference,
+  createAiProvider,
+  createCanonProposal,
   createCharacter,
+  createConversation,
   createEvent,
   createLocation,
+  createMessage,
   createRelationship,
   createSession,
   createStory,
   createUniverse,
   createWorld,
+  resolveCanonProposal,
   transitionSession,
+  updateAiProvider,
   updateCharacter,
+  updateConversation,
   updateLocation,
   updateRelationship,
   updateSession,
@@ -30,18 +40,23 @@ import {
   updateUniverse,
   updateWorld,
   validateLocationHierarchy,
+  type CanonChange,
   type Clock,
   type EntityType,
   type ResolvedRelationshipEndpoint,
   type World,
 } from "@narrative/domain";
 import type Database from "better-sqlite3";
-import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import {
   resolvePagination,
+  type AiProviderRepository,
+  type CanonProposalRepository,
   type CharacterRepository,
+  type ConversationRepository,
   type EventRepository,
   type LocationRepository,
+  type MessageRepository,
   type Paginated,
   type RelationshipRepository,
   type SessionRepository,
@@ -53,9 +68,13 @@ import {
 import { capture, domainError } from "../result.js";
 import { computeRelationshipCanonicalKey } from "../shared/canonical.js";
 import {
+  mapAiProviderRow,
+  mapCanonProposalRow,
   mapCharacterRow,
+  mapConversationRow,
   mapEventRow,
   mapLocationRow,
+  mapMessageRow,
   mapRelationshipRow,
   mapSessionRow,
   mapStoryRow,
@@ -64,9 +83,13 @@ import {
 } from "../shared/mappers.js";
 import type { SqliteDrizzleDatabase } from "./client.js";
 import {
+  aiProvidersTable,
+  canonProposalsTable,
   charactersTable,
+  conversationsTable,
   eventsTable,
   locationsTable,
+  messagesTable,
   relationshipsTable,
   sessionsTable,
   storiesTable,
@@ -1329,6 +1352,694 @@ export function createSqliteRepositories(
     },
   };
 
+  function requireConversationRow(id: string) {
+    const row = db.select().from(conversationsTable).where(eq(conversationsTable.id, id)).get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Conversation ${id} was not found`, { id });
+    }
+    return mapConversationRow(row);
+  }
+
+  function requireMessageRow(id: string) {
+    const row = db.select().from(messagesTable).where(eq(messagesTable.id, id)).get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Message ${id} was not found`, { id });
+    }
+    return mapMessageRow(row);
+  }
+
+  function requireCanonProposalRow(id: string) {
+    const row = db.select().from(canonProposalsTable).where(eq(canonProposalsTable.id, id)).get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Canon proposal ${id} was not found`, { id });
+    }
+    return mapCanonProposalRow(row);
+  }
+
+  function assertCharacterInWorld(worldId: string, characterId: string): void {
+    const row = db.select().from(charactersTable).where(eq(charactersTable.id, characterId)).get();
+    if (row === undefined) {
+      throw domainError("INVALID_REFERENCE", `Character ${characterId} does not exist`, {
+        characterId,
+      });
+    }
+    const character = mapCharacterRow(row);
+    if (character.worldId !== worldId) {
+      throw domainError("INVALID_REFERENCE", "Character must belong to the conversation world", {
+        characterId,
+        worldId,
+        characterWorldId: character.worldId,
+      });
+    }
+    if (character.archivedAt !== null) {
+      throw domainError("INVALID_REFERENCE", `Character ${characterId} is archived`, {
+        characterId,
+      });
+    }
+  }
+
+  function assertStoryInWorld(worldId: string, storyId: string): void {
+    const row = db.select().from(storiesTable).where(eq(storiesTable.id, storyId)).get();
+    if (row === undefined) {
+      throw domainError("INVALID_REFERENCE", `Story ${storyId} does not exist`, { storyId });
+    }
+    const story = mapStoryRow(row);
+    if (story.worldId !== worldId) {
+      throw domainError("INVALID_REFERENCE", "Story must belong to the conversation world", {
+        storyId,
+        worldId,
+        storyWorldId: story.worldId,
+      });
+    }
+    if (story.status === "archived") {
+      throw domainError("INVALID_REFERENCE", `Story ${storyId} is archived`, { storyId });
+    }
+  }
+
+  function validateProposalTargets(worldId: string, changes: readonly CanonChange[]): void {
+    for (const change of changes) {
+      if (
+        change.kind === "update_character_description" ||
+        change.kind === "update_character_status"
+      ) {
+        assertCharacterInWorld(worldId, change.characterId);
+      } else if (change.kind === "update_story_description") {
+        assertStoryInWorld(worldId, change.storyId);
+      }
+    }
+  }
+
+  function writeWorldUpdate(
+    currentVersion: number,
+    updated: Pick<World, "id" | "description" | "canonVersion" | "modifiedAt" | "version">,
+  ): void {
+    const changed = db
+      .update(worldsTable)
+      .set({
+        description: updated.description,
+        canonVersion: updated.canonVersion,
+        modifiedAt: updated.modifiedAt,
+        version: updated.version,
+      })
+      .where(and(eq(worldsTable.id, updated.id), eq(worldsTable.version, currentVersion)))
+      .returning({ id: worldsTable.id })
+      .all();
+    if (changed.length === 0) {
+      throw domainError("CONFLICT", `World ${updated.id} was modified concurrently`);
+    }
+  }
+
+  const conversations: ConversationRepository = {
+    create: (input) =>
+      capture("Conversation", () =>
+        runTx(() => {
+          const entity = createConversation(input, clock);
+          requireActiveWorld(entity.worldId);
+          assertCharacterInWorld(entity.worldId, entity.characterId);
+          if (entity.storyId !== null) {
+            assertStoryInWorld(entity.worldId, entity.storyId);
+          }
+          db.insert(conversationsTable)
+            .values({
+              id: entity.id,
+              worldId: entity.worldId,
+              characterId: entity.characterId,
+              storyId: entity.storyId,
+              title: entity.title,
+              scene: entity.scene,
+              status: entity.status,
+              metadataJson: JSON.stringify(entity.metadata),
+              createdAt: entity.createdAt,
+              modifiedAt: entity.modifiedAt,
+              archivedAt: entity.archivedAt,
+              version: entity.version,
+            })
+            .run();
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Conversation", () => requireConversationRow(id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) {
+        return page;
+      }
+      return capture("Conversation", () =>
+        runTx(() => {
+          const filters: SQL[] = [];
+          if (query.worldId !== undefined) {
+            filters.push(eq(conversationsTable.worldId, query.worldId));
+          }
+          if (query.characterId !== undefined) {
+            filters.push(eq(conversationsTable.characterId, query.characterId));
+          }
+          if (query.status !== undefined) {
+            filters.push(eq(conversationsTable.status, query.status));
+          }
+          if (query.includeArchived !== true) {
+            filters.push(isNull(conversationsTable.archivedAt));
+          }
+          const where = combineFilters(filters);
+          const countRow = db
+            .select({ count: sql<number>`count(*)` })
+            .from(conversationsTable)
+            .where(where)
+            .get();
+          const rows = db
+            .select()
+            .from(conversationsTable)
+            .where(where)
+            .orderBy(desc(conversationsTable.modifiedAt), desc(conversationsTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset)
+            .all();
+          return paginateResult(
+            rows.map(mapConversationRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    update: (id, input) =>
+      capture("Conversation", () =>
+        runTx(() => {
+          const current = requireConversationRow(id);
+          const updated = updateConversation(current, input, clock);
+          if (updated.storyId !== null && updated.storyId !== current.storyId) {
+            assertStoryInWorld(updated.worldId, updated.storyId);
+          }
+          const changed = db
+            .update(conversationsTable)
+            .set({
+              title: updated.title,
+              storyId: updated.storyId,
+              scene: updated.scene,
+              metadataJson: JSON.stringify(updated.metadata),
+              modifiedAt: updated.modifiedAt,
+              version: updated.version,
+            })
+            .where(
+              and(eq(conversationsTable.id, id), eq(conversationsTable.version, current.version)),
+            )
+            .returning({ id: conversationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Conversation ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    archive: (id) =>
+      capture("Conversation", () =>
+        runTx(() => {
+          const current = requireConversationRow(id);
+          const archived = archiveConversation(current, clock);
+          if (archived === current) {
+            return current;
+          }
+          const changed = db
+            .update(conversationsTable)
+            .set({
+              status: archived.status,
+              archivedAt: archived.archivedAt,
+              modifiedAt: archived.modifiedAt,
+              version: archived.version,
+            })
+            .where(
+              and(eq(conversationsTable.id, id), eq(conversationsTable.version, current.version)),
+            )
+            .returning({ id: conversationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Conversation ${id} was modified concurrently`);
+          }
+          return archived;
+        }),
+      ),
+  };
+
+  const messages: MessageRepository = {
+    append: (input) =>
+      capture("Message", () =>
+        runTx(() => {
+          const conversation = requireConversationRow(input.conversationId);
+          assertConversationActive(conversation);
+          const maxRow = db
+            .select({ max: sql<number>`coalesce(max(${messagesTable.sequence}), 0)` })
+            .from(messagesTable)
+            .where(eq(messagesTable.conversationId, conversation.id))
+            .get();
+          const sequence = (maxRow?.max ?? 0) + 1;
+          if (!Number.isSafeInteger(sequence) || sequence > MAX_MESSAGE_SEQUENCE) {
+            throw domainError("INVARIANT_VIOLATION", "Message sequence exhausted", {
+              conversationId: conversation.id,
+            });
+          }
+          const entity = createMessage(input, sequence, clock);
+          db.insert(messagesTable)
+            .values({
+              id: entity.id,
+              conversationId: entity.conversationId,
+              sequence: entity.sequence,
+              role: entity.role,
+              authorName: entity.authorName,
+              content: entity.content,
+              metadataJson: JSON.stringify(entity.metadata),
+              createdAt: entity.createdAt,
+            })
+            .run();
+          const changed = db
+            .update(conversationsTable)
+            .set({ modifiedAt: entity.createdAt, version: conversation.version + 1 })
+            .where(
+              and(
+                eq(conversationsTable.id, conversation.id),
+                eq(conversationsTable.version, conversation.version),
+              ),
+            )
+            .returning({ id: conversationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError(
+              "CONFLICT",
+              `Conversation ${conversation.id} was modified concurrently`,
+            );
+          }
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Message", () => requireMessageRow(id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) {
+        return page;
+      }
+      return capture("Message", () =>
+        runTx(() => {
+          requireConversationRow(query.conversationId);
+          const where = eq(messagesTable.conversationId, query.conversationId);
+          const countRow = db
+            .select({ count: sql<number>`count(*)` })
+            .from(messagesTable)
+            .where(where)
+            .get();
+          const order =
+            query.order === "desc"
+              ? [desc(messagesTable.sequence), desc(messagesTable.id)]
+              : [asc(messagesTable.sequence), asc(messagesTable.id)];
+          const rows = db
+            .select()
+            .from(messagesTable)
+            .where(where)
+            .orderBy(...order)
+            .limit(page.value.limit)
+            .offset(page.value.offset)
+            .all();
+          return paginateResult(
+            rows.map(mapMessageRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+  };
+
+  const canonProposals: CanonProposalRepository = {
+    create: (input) =>
+      capture("CanonProposal", () =>
+        runTx(() => {
+          const entity = createCanonProposal(input, clock);
+          const conversation = requireConversationRow(entity.conversationId);
+          assertConversationActive(conversation);
+          if (entity.worldId !== conversation.worldId) {
+            throw domainError(
+              "INVALID_REFERENCE",
+              "Canon proposal world must match its conversation world",
+              { worldId: entity.worldId, conversationWorldId: conversation.worldId },
+            );
+          }
+          requireActiveWorld(entity.worldId);
+          const message = requireMessageRow(entity.messageId);
+          if (message.conversationId !== entity.conversationId) {
+            throw domainError(
+              "INVALID_REFERENCE",
+              "Canon proposal message must belong to the same conversation",
+              { messageId: entity.messageId, conversationId: entity.conversationId },
+            );
+          }
+          validateProposalTargets(entity.worldId, entity.changes);
+          db.insert(canonProposalsTable)
+            .values({
+              id: entity.id,
+              conversationId: entity.conversationId,
+              worldId: entity.worldId,
+              messageId: entity.messageId,
+              summary: entity.summary,
+              changesJson: JSON.stringify(entity.changes),
+              status: entity.status,
+              createdAt: entity.createdAt,
+              resolvedAt: entity.resolvedAt,
+              version: entity.version,
+            })
+            .run();
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("CanonProposal", () => requireCanonProposalRow(id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) {
+        return page;
+      }
+      return capture("CanonProposal", () =>
+        runTx(() => {
+          const filters: SQL[] = [];
+          if (query.conversationId !== undefined) {
+            filters.push(eq(canonProposalsTable.conversationId, query.conversationId));
+          }
+          if (query.worldId !== undefined) {
+            filters.push(eq(canonProposalsTable.worldId, query.worldId));
+          }
+          if (query.status !== undefined) {
+            filters.push(eq(canonProposalsTable.status, query.status));
+          }
+          const where = combineFilters(filters);
+          const countRow = db
+            .select({ count: sql<number>`count(*)` })
+            .from(canonProposalsTable)
+            .where(where)
+            .get();
+          const rows = db
+            .select()
+            .from(canonProposalsTable)
+            .where(where)
+            .orderBy(desc(canonProposalsTable.createdAt), desc(canonProposalsTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset)
+            .all();
+          return paginateResult(
+            rows.map(mapCanonProposalRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    confirm: (id, expectedVersion) =>
+      capture("CanonProposal", () =>
+        runTx(() => {
+          const current = requireCanonProposalRow(id);
+          const resolved = resolveCanonProposal(current, "confirmed", clock, expectedVersion);
+          let world = requireActiveWorld(current.worldId);
+          let canonBumped = false;
+
+          for (const change of current.changes) {
+            if (change.kind === "update_world_description") {
+              const updated = updateWorld(
+                world,
+                {
+                  description: change.description,
+                  ...(canonBumped ? {} : { canonVersion: world.canonVersion + 1 }),
+                },
+                clock,
+              );
+              writeWorldUpdate(world.version, updated);
+              world = updated;
+              canonBumped = true;
+            } else if (
+              change.kind === "update_character_description" ||
+              change.kind === "update_character_status"
+            ) {
+              const character = requireCharacterRow(change.characterId);
+              if (character.worldId !== current.worldId) {
+                throw domainError(
+                  "INVALID_REFERENCE",
+                  "Character must belong to the conversation world",
+                  { characterId: change.characterId, worldId: current.worldId },
+                );
+              }
+              const updated =
+                change.kind === "update_character_description"
+                  ? updateCharacter(
+                      character,
+                      { description: change.description, expectedVersion: character.version },
+                      clock,
+                    )
+                  : updateCharacter(
+                      character,
+                      {
+                        currentState: { status: change.status },
+                        expectedVersion: character.version,
+                      },
+                      clock,
+                    );
+              const changed = db
+                .update(charactersTable)
+                .set({
+                  description: updated.description,
+                  currentStateJson: JSON.stringify(updated.currentState),
+                  modifiedAt: updated.modifiedAt,
+                  version: updated.version,
+                })
+                .where(
+                  and(
+                    eq(charactersTable.id, character.id),
+                    eq(charactersTable.version, character.version),
+                  ),
+                )
+                .returning({ id: charactersTable.id })
+                .all();
+              if (changed.length === 0) {
+                throw domainError(
+                  "CONFLICT",
+                  `Character ${character.id} was modified concurrently`,
+                );
+              }
+            } else {
+              const story = requireStoryRow(change.storyId);
+              if (story.worldId !== current.worldId) {
+                throw domainError(
+                  "INVALID_REFERENCE",
+                  "Story must belong to the conversation world",
+                  { storyId: change.storyId, worldId: current.worldId },
+                );
+              }
+              const updated = updateStory(
+                story,
+                { description: change.description, expectedVersion: story.version },
+                clock,
+              );
+              const changed = db
+                .update(storiesTable)
+                .set({
+                  description: updated.description,
+                  modifiedAt: updated.modifiedAt,
+                  version: updated.version,
+                })
+                .where(and(eq(storiesTable.id, story.id), eq(storiesTable.version, story.version)))
+                .returning({ id: storiesTable.id })
+                .all();
+              if (changed.length === 0) {
+                throw domainError("CONFLICT", `Story ${story.id} was modified concurrently`);
+              }
+            }
+          }
+
+          if (!canonBumped) {
+            const updated = updateWorld(world, { canonVersion: world.canonVersion + 1 }, clock);
+            writeWorldUpdate(world.version, updated);
+          }
+
+          const changed = db
+            .update(canonProposalsTable)
+            .set({
+              status: resolved.status,
+              resolvedAt: resolved.resolvedAt,
+              version: resolved.version,
+            })
+            .where(
+              and(eq(canonProposalsTable.id, id), eq(canonProposalsTable.version, current.version)),
+            )
+            .returning({ id: canonProposalsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Canon proposal ${id} was modified concurrently`);
+          }
+          return { proposal: resolved, appliedChanges: current.changes };
+        }),
+      ),
+
+    reject: (id, expectedVersion) =>
+      capture("CanonProposal", () =>
+        runTx(() => {
+          const current = requireCanonProposalRow(id);
+          const resolved = resolveCanonProposal(current, "rejected", clock, expectedVersion);
+          const changed = db
+            .update(canonProposalsTable)
+            .set({
+              status: resolved.status,
+              resolvedAt: resolved.resolvedAt,
+              version: resolved.version,
+            })
+            .where(
+              and(eq(canonProposalsTable.id, id), eq(canonProposalsTable.version, current.version)),
+            )
+            .returning({ id: canonProposalsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Canon proposal ${id} was modified concurrently`);
+          }
+          return resolved;
+        }),
+      ),
+  };
+
+  function requireAiProviderRow(id: string) {
+    const row = db.select().from(aiProvidersTable).where(eq(aiProvidersTable.id, id)).get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `AI provider ${id} was not found`, { id });
+    }
+    return mapAiProviderRow(row);
+  }
+
+  const aiProviders: AiProviderRepository = {
+    create: (input) =>
+      capture("AiProvider", () =>
+        runTx(() => {
+          const entity = createAiProvider(input, clock);
+          if (entity.isActive) {
+            db.update(aiProvidersTable).set({ isActive: 0 }).where(eq(aiProvidersTable.isActive, 1)).run();
+          }
+          db.insert(aiProvidersTable)
+            .values({
+              id: entity.id,
+              name: entity.name,
+              providerType: entity.providerType,
+              baseUrl: entity.baseUrl,
+              apiKey: entity.apiKey,
+              model: entity.model,
+              temperature: entity.temperature,
+              maxTokens: entity.maxTokens,
+              isActive: entity.isActive ? 1 : 0,
+              createdAt: entity.createdAt,
+              updatedAt: entity.updatedAt,
+              version: entity.version,
+            })
+            .run();
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("AiProvider", () => requireAiProviderRow(id)),
+
+    list: () =>
+      capture("AiProvider", () =>
+        db
+          .select()
+          .from(aiProvidersTable)
+          .orderBy(asc(aiProvidersTable.createdAt), asc(aiProvidersTable.id))
+          .all()
+          .map(mapAiProviderRow),
+      ),
+
+    update: (id, input) =>
+      capture("AiProvider", () =>
+        runTx(() => {
+          const current = requireAiProviderRow(id);
+          const updated = updateAiProvider(current, input, clock);
+          if (updated.isActive) {
+            db.update(aiProvidersTable)
+              .set({ isActive: 0 })
+              .where(and(eq(aiProvidersTable.isActive, 1), sql`${aiProvidersTable.id} <> ${id}`))
+              .run();
+          }
+          const changed = db
+            .update(aiProvidersTable)
+            .set({
+              name: updated.name,
+              providerType: updated.providerType,
+              baseUrl: updated.baseUrl,
+              apiKey: updated.apiKey,
+              model: updated.model,
+              temperature: updated.temperature,
+              maxTokens: updated.maxTokens,
+              isActive: updated.isActive ? 1 : 0,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)),
+            )
+            .returning({ id: aiProvidersTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    delete: (id) =>
+      capture("AiProvider", () =>
+        runTx(() => {
+          const current = requireAiProviderRow(id);
+          db.delete(aiProvidersTable).where(eq(aiProvidersTable.id, id)).run();
+          return current;
+        }),
+      ),
+
+    setActive: (id) =>
+      capture("AiProvider", () =>
+        runTx(() => {
+          const current = requireAiProviderRow(id);
+          const now = clock?.now() ?? new Date().toISOString();
+          db.update(aiProvidersTable)
+            .set({ isActive: 0 })
+            .where(and(eq(aiProvidersTable.isActive, 1), sql`${aiProvidersTable.id} <> ${id}`))
+            .run();
+          const updated = { ...current, isActive: true, updatedAt: now, version: current.version + 1 };
+          const changed = db
+            .update(aiProvidersTable)
+            .set({ isActive: 1, updatedAt: updated.updatedAt, version: updated.version })
+            .where(
+              and(eq(aiProvidersTable.id, id), eq(aiProvidersTable.version, current.version)),
+            )
+            .returning({ id: aiProvidersTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    getActive: () =>
+      capture("AiProvider", () => {
+        const row = db
+          .select()
+          .from(aiProvidersTable)
+          .where(eq(aiProvidersTable.isActive, 1))
+          .orderBy(desc(aiProvidersTable.updatedAt), desc(aiProvidersTable.id))
+          .limit(1)
+          .get();
+        return row === undefined ? null : mapAiProviderRow(row);
+      }),
+  };
+
   return {
     universes,
     worlds,
@@ -1338,5 +2049,9 @@ export function createSqliteRepositories(
     stories,
     sessions,
     events,
+    conversations,
+    messages,
+    canonProposals,
+    aiProviders,
   };
 }

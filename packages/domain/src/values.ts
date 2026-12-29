@@ -139,3 +139,35 @@ export const MAX_CANON_VERSION = 1_000_000;
 export const MAX_SCHEMA_VERSION = 1_000;
 export const MAX_PERSONALITY_LIST_ITEMS = 50;
 export const MAX_CONDITIONS = 50;
+
+export const CONVERSATION_STATUSES = ["active", "archived"] as const;
+export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
+
+export const MESSAGE_ROLES = ["user", "assistant", "system"] as const;
+export type MessageRole = (typeof MESSAGE_ROLES)[number];
+
+export const CANON_PROPOSAL_STATUSES = ["pending", "confirmed", "rejected"] as const;
+export type CanonProposalStatus = (typeof CANON_PROPOSAL_STATUSES)[number];
+
+export const CANON_CHANGE_KINDS = [
+  "update_world_description",
+  "update_character_description",
+  "update_character_status",
+  "update_story_description",
+] as const;
+export type CanonChangeKind = (typeof CANON_CHANGE_KINDS)[number];
+
+export const MAX_CONVERSATION_TITLE_LENGTH = 200;
+export const MAX_SCENE_LENGTH = 4_000;
+export const MAX_MESSAGE_CONTENT_LENGTH = 16_000;
+export const MAX_AUTHOR_NAME_LENGTH = 200;
+export const MAX_CANON_SUMMARY_LENGTH = 1_000;
+export const MAX_CANON_PROPOSAL_CHANGES = 10;
+export const MAX_MESSAGE_SEQUENCE = 2_147_483_647;
+
+export const AI_PROVIDER_TYPES = ["openai", "openai-compatible", "ollama"] as const;
+export type AiProviderTypeValue = (typeof AI_PROVIDER_TYPES)[number];
+export const MIN_AI_TEMPERATURE = 0;
+export const MAX_AI_TEMPERATURE = 2;
+export const MIN_AI_MAX_TOKENS = 64;
+export const MAX_AI_MAX_TOKENS = 32_768;

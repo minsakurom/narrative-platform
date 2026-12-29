@@ -20,6 +20,10 @@ import {
 } from "@narrative/storage";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import type { ServerConfig, StorageConfig } from "./config.js";
+import { createAiProvider, type AiProvider } from "./ai.js";
+import { isServiceUnavailableError } from "./errors.js";
+import { registerAiProviderRoutes } from "./routes/ai-providers.js";
+import { registerConversationRoutes } from "./routes/conversations.js";
 import { registerDomainRoutes } from "./routes/domain.js";
 import {
   RequestValidationError,
@@ -88,6 +92,10 @@ export interface BuildAppOptions {
   readonly storage?: NarrativeStorage;
   /** Optional externally built runtime; defaults to the built-in coordinator over storage. */
   readonly runtime?: NarrativeRuntime;
+  /** Optional AI provider override, primarily for deterministic tests. */
+  readonly aiProvider?: AiProvider;
+  /** Optional fetch override used when constructing the configured AI provider. */
+  readonly aiFetch?: typeof fetch;
 }
 
 function resolveErrorDetails(error: unknown): {
@@ -102,6 +110,18 @@ function resolveErrorDetails(error: unknown): {
       code: "VALIDATION_ERROR",
       message: error.message,
       details: error.issues,
+    };
+  }
+
+  if (isServiceUnavailableError(error)) {
+    return {
+      statusCode: 503,
+      code: "SERVICE_UNAVAILABLE",
+      message: error.message,
+      details: {
+        reason: error.reason,
+        ...(error.details !== undefined ? error.details : {}),
+      },
     };
   }
 
@@ -243,7 +263,16 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     });
 
     const runtime = options.runtime ?? createNarrativeRuntime({ storage });
+    const ai =
+      options.aiProvider ??
+      createAiProvider({
+        ...(config.ai !== undefined ? { config: config.ai } : {}),
+        storage,
+        ...(options.aiFetch !== undefined ? { fetchFn: options.aiFetch } : {}),
+      });
     registerDomainRoutes(app, storage.repositories);
+    registerConversationRoutes(app, storage, ai);
+    registerAiProviderRoutes(app, storage, ai);
     registerRuntimeRoutes(app, runtime);
 
     app.setNotFoundHandler((request, reply) => {

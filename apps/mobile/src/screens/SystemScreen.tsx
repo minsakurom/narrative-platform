@@ -1,93 +1,148 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ErrorPanel } from "../components/ErrorPanel";
 import type { ConnectionState } from "../hooks/useBackendConnection";
-import { colors } from "../theme";
+import { DENSITY_METRICS, PALETTE_THEMES, type DensityMetrics, type PaletteTheme } from "../theme";
 
 interface SystemScreenProps {
   readonly state: ConnectionState;
-  readonly apiBaseUrl: string;
   readonly onRefresh: () => void;
+  readonly theme?: PaletteTheme;
+  readonly density?: DensityMetrics;
+  readonly t?: (key: string, vars?: Readonly<Record<string, string | number>>) => string;
 }
 
-export function SystemScreen({ state, apiBaseUrl, onRefresh }: SystemScreenProps) {
+const defaultT = (key: string): string => key;
+
+export function SystemScreen({
+  state,
+  onRefresh,
+  theme = PALETTE_THEMES.obsidian,
+  density = DENSITY_METRICS.balanced,
+  t = defaultT,
+}: SystemScreenProps) {
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
+    <View style={[styles.container, { gap: density.gap }]}>
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            padding: density.pad,
+          },
+        ]}
+      >
         <View style={styles.cardHeader}>
           <View style={styles.flex}>
-            <Text style={styles.label}>SYSTEM INFORMATION</Text>
-            <Text style={styles.subheading}>Runtime and capabilities</Text>
+            <Text style={[styles.label, { color: theme.accent }]}>{t("SYSTEM INFORMATION")}</Text>
+            <Text style={[styles.subheading, { color: theme.text }]}>
+              {t("Runtime and capabilities")}
+            </Text>
           </View>
           {state.status === "connected" ? (
             <Pressable
               accessibilityRole="button"
               onPress={onRefresh}
-              style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null]}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                { borderColor: theme.border, backgroundColor: theme.surfaceAlt },
+                pressed ? styles.pressed : null,
+              ]}
             >
-              <Text style={styles.secondaryButtonText}>Refresh</Text>
+              <Text style={[styles.secondaryButtonText, { color: theme.text }]}>
+                {t("Refresh")}
+              </Text>
             </Pressable>
           ) : null}
         </View>
 
-        <Text style={styles.body}>
-          Fetched from <Text style={styles.inlineMono}>{apiBaseUrl}</Text> through the shared API
-          client and validated against shared contracts.
-        </Text>
-
         {state.status === "checking" ? (
-          <Text style={styles.notice}>Loading system information...</Text>
+          <Text style={[styles.notice, { color: theme.muted }]}>
+            {t("Loading system information...")}
+          </Text>
         ) : null}
 
         {state.status === "error" ? (
           <ErrorPanel
             failure={state.error}
             onRetry={onRefresh}
-            title="System information unavailable"
+            title={t("System information unavailable")}
+            theme={theme}
+            t={t}
           />
         ) : null}
 
         {state.status === "connected" ? (
-          <View style={styles.details} testID="system-info">
+          <View style={styles.content} testID="system-info">
             <View style={styles.row}>
-              <Text style={styles.key}>Application</Text>
-              <Text style={styles.value}>{state.systemInfo.application}</Text>
+              <Text style={[styles.key, { color: theme.muted }]}>{t("Application")}</Text>
+              <Text style={[styles.value, styles.mono, { color: theme.text }]}>
+                {state.systemInfo.application}
+              </Text>
             </View>
             <View style={styles.row}>
-              <Text style={styles.key}>Version</Text>
-              <Text style={styles.value}>{state.systemInfo.version}</Text>
+              <Text style={[styles.key, { color: theme.muted }]}>{t("Version")}</Text>
+              <Text style={[styles.value, { color: theme.text }]}>{state.systemInfo.version}</Text>
             </View>
             <View style={styles.row}>
-              <Text style={styles.key}>Runtime</Text>
-              <Text style={[styles.value, styles.mono]} testID="system-runtime">
+              <Text style={[styles.key, { color: theme.muted }]}>{t("Runtime")}</Text>
+              <Text
+                style={[styles.value, styles.mono, { color: theme.text }]}
+                testID="system-runtime"
+              >
                 {state.systemInfo.runtimeVersion}
               </Text>
             </View>
             <View style={styles.row}>
-              <Text style={styles.key}>Environment</Text>
-              <Text style={styles.value} testID="system-environment">
+              <Text style={[styles.key, { color: theme.muted }]}>{t("Environment")}</Text>
+              <Text style={[styles.value, { color: theme.text }]} testID="system-environment">
                 {state.systemInfo.environment}
               </Text>
             </View>
 
-            <Text style={styles.sectionTitle}>Capabilities</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>{t("Capabilities")}</Text>
             <View style={styles.capabilities} testID="capability-list">
               {state.systemInfo.capabilities.map((capability) => (
-                <View key={capability.id} style={styles.capability}>
-                  <View style={styles.capabilityHeader}>
-                    <Text style={styles.capabilityName}>{capability.name}</Text>
-                    <Text
+                <View
+                  key={capability.id}
+                  style={[
+                    styles.capabilityCard,
+                    {
+                      borderColor: theme.border,
+                      backgroundColor: theme.surfaceAlt,
+                    },
+                  ]}
+                >
+                  <View style={styles.capabilityHead}>
+                    <Text style={[styles.capabilityTitle, { color: theme.text }]}>
+                      {capability.name}
+                    </Text>
+                    <View
                       style={[
                         styles.pill,
-                        capability.status === "available"
-                          ? styles.pillAvailable
-                          : styles.pillPlanned,
+                        {
+                          borderColor:
+                            capability.status === "available" ? theme.sage : theme.border,
+                          backgroundColor: theme.surface,
+                        },
                       ]}
                     >
-                      {capability.status}
-                    </Text>
+                      <Text
+                        style={[
+                          styles.pillText,
+                          {
+                            color: capability.status === "available" ? theme.ok : theme.muted,
+                          },
+                        ]}
+                      >
+                        {t(capability.status)}
+                      </Text>
+                    </View>
                   </View>
-                  <Text style={styles.capabilityDescription}>{capability.description}</Text>
-                  <Text style={styles.capabilityId}>{capability.id}</Text>
+                  <Text style={[styles.body, { color: theme.muted }]}>
+                    {capability.description}
+                  </Text>
+                  <Text style={[styles.mono, { color: theme.accent }]}>{capability.id}</Text>
                 </View>
               ))}
             </View>
@@ -100,150 +155,103 @@ export function SystemScreen({ state, apiBaseUrl, onRefresh }: SystemScreenProps
 
 const styles = StyleSheet.create({
   container: {
-    gap: 16,
+    gap: 14,
   },
   card: {
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 18,
-    padding: 18,
-    gap: 8,
+    borderRadius: 12,
+    gap: 10,
   },
   cardHeader: {
     flexDirection: "row",
-    alignItems: "flex-start",
     justifyContent: "space-between",
+    alignItems: "center",
     gap: 12,
   },
   flex: {
     flex: 1,
   },
   label: {
-    color: colors.accent,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
   },
   subheading: {
-    color: colors.text,
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: "700",
-    marginTop: 2,
-  },
-  body: {
-    color: colors.muted,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  inlineMono: {
-    color: colors.text,
-    fontSize: 12,
   },
   notice: {
-    marginTop: 8,
-    padding: 12,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.border,
-    borderRadius: 10,
-    color: colors.muted,
     fontSize: 13,
   },
-  details: {
-    marginTop: 6,
-    gap: 4,
+  content: {
+    gap: 10,
   },
   row: {
     gap: 2,
-    marginTop: 6,
+    paddingTop: 4,
   },
   key: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
+    fontSize: 12,
   },
   value: {
-    color: colors.text,
     fontSize: 14,
+    fontWeight: "600",
   },
   mono: {
+    fontFamily: "monospace",
     fontSize: 12,
-    lineHeight: 18,
   },
   sectionTitle: {
-    color: colors.text,
-    fontSize: 16,
+    marginTop: 8,
+    fontSize: 15,
     fontWeight: "700",
-    marginTop: 16,
-    marginBottom: 4,
   },
   capabilities: {
-    gap: 10,
+    gap: 8,
   },
-  capability: {
+  capabilityCard: {
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
+    borderRadius: 10,
     padding: 12,
-    backgroundColor: "rgba(11, 9, 20, 0.45)",
-    gap: 6,
+    gap: 5,
   },
-  capabilityHeader: {
+  capabilityHead: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: 8,
   },
-  capabilityName: {
-    color: colors.text,
+  capabilityTitle: {
+    flex: 1,
     fontSize: 14,
     fontWeight: "700",
-    flex: 1,
   },
-  capabilityDescription: {
-    color: colors.muted,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  capabilityId: {
-    color: colors.accent,
-    fontSize: 11,
+  body: {
+    fontSize: 13,
+    lineHeight: 19,
   },
   pill: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-    textTransform: "uppercase",
+    borderWidth: 1,
+    borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 999,
-    overflow: "hidden",
   },
-  pillAvailable: {
-    color: colors.ok,
-    backgroundColor: "rgba(110, 231, 183, 0.15)",
-  },
-  pillPlanned: {
-    color: colors.pending,
-    backgroundColor: "rgba(248, 212, 119, 0.15)",
+  pillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    textTransform: "uppercase",
   },
   secondaryButton: {
     borderWidth: 1,
-    borderColor: "rgba(183, 148, 255, 0.4)",
-    backgroundColor: "rgba(183, 148, 255, 0.14)",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
   secondaryButtonText: {
-    color: colors.text,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "700",
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.78,
   },
 });

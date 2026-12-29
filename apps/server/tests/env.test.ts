@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { EnvironmentValidationError } from "@narrative/config/env";
-import { loadServerConfig, normalizeCorsOrigin, serverEnvironmentSchema } from "../src/config.js";
+import {
+  DEFAULT_AI_BASE_URL,
+  loadServerConfig,
+  normalizeCorsOrigin,
+  serverEnvironmentSchema,
+} from "../src/config.js";
 
 function captureEnvironmentError(
   source: Readonly<Record<string, string | undefined>>,
@@ -69,6 +74,56 @@ describe("loadServerConfig", () => {
 
   it("supports an explicit wildcard CORS origin", () => {
     expect(loadServerConfig({ CORS_ORIGINS: "*" }).corsOrigins).toEqual(["*"]);
+  });
+
+  it("parses AI provider configuration with the default base URL and trims trailing slashes", () => {
+    const defaulted = loadServerConfig({
+      NARRATIVE_AI_API_KEY: "sk-test-key",
+      NARRATIVE_AI_MODEL: "narrative-model",
+    });
+    expect(defaulted.ai).toEqual({
+      apiKey: "sk-test-key",
+      baseUrl: DEFAULT_AI_BASE_URL,
+      model: "narrative-model",
+    });
+
+    const custom = loadServerConfig({
+      NARRATIVE_AI_API_KEY: "sk-test-key",
+      NARRATIVE_AI_MODEL: "narrative-model",
+      NARRATIVE_AI_BASE_URL: "https://ai.example.test/v1///",
+    });
+    expect(custom.ai?.baseUrl).toBe("https://ai.example.test/v1");
+  });
+
+  it.each([
+    ["API key without model", { NARRATIVE_AI_API_KEY: "sk-test-key" }, "NARRATIVE_AI_MODEL"],
+    ["model without API key", { NARRATIVE_AI_MODEL: "narrative-model" }, "NARRATIVE_AI_API_KEY"],
+    [
+      "base URL alone",
+      { NARRATIVE_AI_BASE_URL: "https://ai.example.test/v1" },
+      "NARRATIVE_AI_API_KEY",
+    ],
+    [
+      "non-http base URL",
+      {
+        NARRATIVE_AI_API_KEY: "sk-test-key",
+        NARRATIVE_AI_MODEL: "narrative-model",
+        NARRATIVE_AI_BASE_URL: "ftp://ai.example.test/v1",
+      },
+      "NARRATIVE_AI_BASE_URL",
+    ],
+    [
+      "base URL with embedded credentials",
+      {
+        NARRATIVE_AI_API_KEY: "sk-test-key",
+        NARRATIVE_AI_MODEL: "narrative-model",
+        NARRATIVE_AI_BASE_URL: "https://user:pass@ai.example.test/v1",
+      },
+      "NARRATIVE_AI_BASE_URL",
+    ],
+  ])("rejects invalid AI environment configuration: %s", (_caseName, source, expectedPath) => {
+    const error = captureEnvironmentError(source);
+    expect(error.issues.map((issue) => issue.path)).toContain(expectedPath);
   });
 
   it.each([

@@ -1,28 +1,38 @@
 import {
   archiveCharacter,
+  archiveConversation,
   archiveLocation,
   archiveRelationship,
   archiveStory,
   archiveUniverse,
   archiveWorld,
   assertCharacterLocationInWorld,
+  assertConversationActive,
   assertEventRelatedEntityInWorld,
   assertEventSessionMatchesWorld,
   assertRelationshipEndpointsInWorld,
   assertSessionMatchesStory,
   MAX_EVENT_SEQUENCE,
+  MAX_MESSAGE_SEQUENCE,
   assertWorldIsActive,
   assertWorldUniverseReference,
+  createAiProvider,
+  createCanonProposal,
   createCharacter,
+  createConversation,
   createEvent,
   createLocation,
+  createMessage,
   createRelationship,
   createSession,
   createStory,
   createUniverse,
   createWorld,
+  resolveCanonProposal,
   transitionSession,
+  updateAiProvider,
   updateCharacter,
+  updateConversation,
   updateLocation,
   updateRelationship,
   updateSession,
@@ -30,18 +40,23 @@ import {
   updateUniverse,
   updateWorld,
   validateLocationHierarchy,
+  type CanonChange,
   type Clock,
   type EntityType,
   type ResolvedRelationshipEndpoint,
   type World,
 } from "@narrative/domain";
-import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import {
   resolvePagination,
+  type AiProviderRepository,
+  type CanonProposalRepository,
   type CharacterRepository,
+  type ConversationRepository,
   type EventRepository,
   type LocationRepository,
+  type MessageRepository,
   type Paginated,
   type RelationshipRepository,
   type SessionRepository,
@@ -53,9 +68,13 @@ import {
 import { capture, domainError } from "../result.js";
 import { computeRelationshipCanonicalKey } from "../shared/canonical.js";
 import {
+  mapAiProviderRow,
+  mapCanonProposalRow,
   mapCharacterRow,
+  mapConversationRow,
   mapEventRow,
   mapLocationRow,
+  mapMessageRow,
   mapRelationshipRow,
   mapSessionRow,
   mapStoryRow,
@@ -63,9 +82,13 @@ import {
   mapWorldRow,
 } from "../shared/mappers.js";
 import {
+  pgAiProvidersTable,
+  pgCanonProposalsTable,
   pgCharactersTable,
+  pgConversationsTable,
   pgEventsTable,
   pgLocationsTable,
+  pgMessagesTable,
   pgRelationshipsTable,
   pgSessionsTable,
   pgStoriesTable,
@@ -1354,6 +1377,745 @@ export function createPostgresRepositories(
     },
   };
 
+  async function requireCanonProposalRow(executor: PostgresDrizzleLike, id: string) {
+    const [row] = await executor
+      .select()
+      .from(pgCanonProposalsTable)
+      .where(eq(pgCanonProposalsTable.id, id))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Canon proposal ${id} was not found`, { id });
+    }
+    return mapCanonProposalRow(row);
+  }
+
+  async function requireConversationRow(executor: PostgresDrizzleLike, id: string) {
+    const [row] = await executor
+      .select()
+      .from(pgConversationsTable)
+      .where(eq(pgConversationsTable.id, id))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Conversation ${id} was not found`, { id });
+    }
+    return mapConversationRow(row);
+  }
+
+  async function requireMessageRow(executor: PostgresDrizzleLike, id: string) {
+    const [row] = await executor
+      .select()
+      .from(pgMessagesTable)
+      .where(eq(pgMessagesTable.id, id))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Message ${id} was not found`, { id });
+    }
+    return mapMessageRow(row);
+  }
+
+  async function assertCharacterInWorld(
+    executor: PostgresDrizzleLike,
+    worldId: string,
+    characterId: string,
+  ): Promise<void> {
+    const [row] = await executor
+      .select()
+      .from(pgCharactersTable)
+      .where(eq(pgCharactersTable.id, characterId))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("INVALID_REFERENCE", `Character ${characterId} does not exist`, {
+        characterId,
+      });
+    }
+    const character = mapCharacterRow(row);
+    if (character.worldId !== worldId) {
+      throw domainError("INVALID_REFERENCE", "Character must belong to the conversation world", {
+        characterId,
+        worldId,
+        characterWorldId: character.worldId,
+      });
+    }
+    if (character.archivedAt !== null) {
+      throw domainError("INVALID_REFERENCE", `Character ${characterId} is archived`, {
+        characterId,
+      });
+    }
+  }
+
+  async function assertStoryInWorld(
+    executor: PostgresDrizzleLike,
+    worldId: string,
+    storyId: string,
+  ): Promise<void> {
+    const [row] = await executor
+      .select()
+      .from(pgStoriesTable)
+      .where(eq(pgStoriesTable.id, storyId))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("INVALID_REFERENCE", `Story ${storyId} does not exist`, { storyId });
+    }
+    const story = mapStoryRow(row);
+    if (story.worldId !== worldId) {
+      throw domainError("INVALID_REFERENCE", "Story must belong to the conversation world", {
+        storyId,
+        worldId,
+        storyWorldId: story.worldId,
+      });
+    }
+    if (story.status === "archived") {
+      throw domainError("INVALID_REFERENCE", `Story ${storyId} is archived`, { storyId });
+    }
+  }
+
+  async function validateProposalTargets(
+    executor: PostgresDrizzleLike,
+    worldId: string,
+    changes: readonly CanonChange[],
+  ): Promise<void> {
+    for (const change of changes) {
+      if (
+        change.kind === "update_character_description" ||
+        change.kind === "update_character_status"
+      ) {
+        await assertCharacterInWorld(executor, worldId, change.characterId);
+      } else if (change.kind === "update_story_description") {
+        await assertStoryInWorld(executor, worldId, change.storyId);
+      }
+    }
+  }
+
+  async function writeWorldUpdate(
+    executor: PostgresDrizzleLike,
+    currentVersion: number,
+    updated: Pick<World, "id" | "description" | "canonVersion" | "modifiedAt" | "version">,
+  ): Promise<void> {
+    const changed = await executor
+      .update(pgWorldsTable)
+      .set({
+        description: updated.description,
+        canonVersion: updated.canonVersion,
+        modifiedAt: updated.modifiedAt,
+        version: updated.version,
+      })
+      .where(and(eq(pgWorldsTable.id, updated.id), eq(pgWorldsTable.version, currentVersion)))
+      .returning({ id: pgWorldsTable.id });
+    if (changed.length === 0) {
+      throw domainError("CONFLICT", `World ${updated.id} was modified concurrently`);
+    }
+  }
+
+  const conversations: ConversationRepository = {
+    create: (input) =>
+      capture("Conversation", () =>
+        runTx(async (tx) => {
+          const entity = createConversation(input, clock);
+          await requireActiveWorld(tx, entity.worldId);
+          await assertCharacterInWorld(tx, entity.worldId, entity.characterId);
+          if (entity.storyId !== null) {
+            await assertStoryInWorld(tx, entity.worldId, entity.storyId);
+          }
+          await tx.insert(pgConversationsTable).values({
+            id: entity.id,
+            worldId: entity.worldId,
+            characterId: entity.characterId,
+            storyId: entity.storyId,
+            title: entity.title,
+            scene: entity.scene,
+            status: entity.status,
+            metadataJson: entity.metadata,
+            createdAt: entity.createdAt,
+            modifiedAt: entity.modifiedAt,
+            archivedAt: entity.archivedAt,
+            version: entity.version,
+          });
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Conversation", () => requireConversationRow(db, id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) {
+        return page;
+      }
+      return capture("Conversation", () =>
+        runTx(async (tx) => {
+          const filters: SQL[] = [];
+          if (query.worldId !== undefined) {
+            filters.push(eq(pgConversationsTable.worldId, query.worldId));
+          }
+          if (query.characterId !== undefined) {
+            filters.push(eq(pgConversationsTable.characterId, query.characterId));
+          }
+          if (query.status !== undefined) {
+            filters.push(eq(pgConversationsTable.status, query.status));
+          }
+          if (query.includeArchived !== true) {
+            filters.push(isNull(pgConversationsTable.archivedAt));
+          }
+          const where = combineFilters(filters);
+          const [countRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(pgConversationsTable)
+            .where(where);
+          const rows = await tx
+            .select()
+            .from(pgConversationsTable)
+            .where(where)
+            .orderBy(desc(pgConversationsTable.modifiedAt), desc(pgConversationsTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset);
+          return paginateResult(
+            rows.map(mapConversationRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    update: (id, input) =>
+      capture("Conversation", () =>
+        runTx(async (tx) => {
+          const current = await requireConversationRow(tx, id);
+          const updated = updateConversation(current, input, clock);
+          if (updated.storyId !== null && updated.storyId !== current.storyId) {
+            await assertStoryInWorld(tx, updated.worldId, updated.storyId);
+          }
+          const changed = await tx
+            .update(pgConversationsTable)
+            .set({
+              title: updated.title,
+              storyId: updated.storyId,
+              scene: updated.scene,
+              metadataJson: updated.metadata,
+              modifiedAt: updated.modifiedAt,
+              version: updated.version,
+            })
+            .where(
+              and(
+                eq(pgConversationsTable.id, id),
+                eq(pgConversationsTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgConversationsTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Conversation ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    archive: (id) =>
+      capture("Conversation", () =>
+        runTx(async (tx) => {
+          const current = await requireConversationRow(tx, id);
+          const archived = archiveConversation(current, clock);
+          if (archived === current) {
+            return current;
+          }
+          const changed = await tx
+            .update(pgConversationsTable)
+            .set({
+              status: archived.status,
+              archivedAt: archived.archivedAt,
+              modifiedAt: archived.modifiedAt,
+              version: archived.version,
+            })
+            .where(
+              and(
+                eq(pgConversationsTable.id, id),
+                eq(pgConversationsTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgConversationsTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Conversation ${id} was modified concurrently`);
+          }
+          return archived;
+        }),
+      ),
+  };
+
+  const messages: MessageRepository = {
+    append: (input) =>
+      capture("Message", () =>
+        runTx(async (tx) => {
+          const conversation = await requireConversationRow(tx, input.conversationId);
+          assertConversationActive(conversation);
+          const [maxRow] = await tx
+            .select({ max: sql<number>`coalesce(max(${pgMessagesTable.sequence}), 0)::int` })
+            .from(pgMessagesTable)
+            .where(eq(pgMessagesTable.conversationId, conversation.id));
+          const sequence = (maxRow?.max ?? 0) + 1;
+          if (!Number.isSafeInteger(sequence) || sequence > MAX_MESSAGE_SEQUENCE) {
+            throw domainError("INVARIANT_VIOLATION", "Message sequence exhausted", {
+              conversationId: conversation.id,
+            });
+          }
+          const entity = createMessage(input, sequence, clock);
+          await tx.insert(pgMessagesTable).values({
+            id: entity.id,
+            conversationId: entity.conversationId,
+            sequence: entity.sequence,
+            role: entity.role,
+            authorName: entity.authorName,
+            content: entity.content,
+            metadataJson: entity.metadata,
+            createdAt: entity.createdAt,
+          });
+          const changed = await tx
+            .update(pgConversationsTable)
+            .set({ modifiedAt: entity.createdAt, version: conversation.version + 1 })
+            .where(
+              and(
+                eq(pgConversationsTable.id, conversation.id),
+                eq(pgConversationsTable.version, conversation.version),
+              ),
+            )
+            .returning({ id: pgConversationsTable.id });
+          if (changed.length === 0) {
+            throw domainError(
+              "CONFLICT",
+              `Conversation ${conversation.id} was modified concurrently`,
+            );
+          }
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Message", () => requireMessageRow(db, id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) {
+        return page;
+      }
+      return capture("Message", () =>
+        runTx(async (tx) => {
+          await requireConversationRow(tx, query.conversationId);
+          const where = eq(pgMessagesTable.conversationId, query.conversationId);
+          const [countRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(pgMessagesTable)
+            .where(where);
+          const order =
+            query.order === "desc"
+              ? [desc(pgMessagesTable.sequence), desc(pgMessagesTable.id)]
+              : [asc(pgMessagesTable.sequence), asc(pgMessagesTable.id)];
+          const rows = await tx
+            .select()
+            .from(pgMessagesTable)
+            .where(where)
+            .orderBy(...order)
+            .limit(page.value.limit)
+            .offset(page.value.offset);
+          return paginateResult(
+            rows.map(mapMessageRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+  };
+
+  const canonProposals: CanonProposalRepository = {
+    create: (input) =>
+      capture("CanonProposal", () =>
+        runTx(async (tx) => {
+          const entity = createCanonProposal(input, clock);
+          const conversation = await requireConversationRow(tx, entity.conversationId);
+          assertConversationActive(conversation);
+          if (entity.worldId !== conversation.worldId) {
+            throw domainError(
+              "INVALID_REFERENCE",
+              "Canon proposal world must match its conversation world",
+              { worldId: entity.worldId, conversationWorldId: conversation.worldId },
+            );
+          }
+          await requireActiveWorld(tx, entity.worldId);
+          const message = await requireMessageRow(tx, entity.messageId);
+          if (message.conversationId !== entity.conversationId) {
+            throw domainError(
+              "INVALID_REFERENCE",
+              "Canon proposal message must belong to the same conversation",
+              { messageId: entity.messageId, conversationId: entity.conversationId },
+            );
+          }
+          await validateProposalTargets(tx, entity.worldId, entity.changes);
+          await tx.insert(pgCanonProposalsTable).values({
+            id: entity.id,
+            conversationId: entity.conversationId,
+            worldId: entity.worldId,
+            messageId: entity.messageId,
+            summary: entity.summary,
+            changesJson: entity.changes,
+            status: entity.status,
+            createdAt: entity.createdAt,
+            resolvedAt: entity.resolvedAt,
+            version: entity.version,
+          });
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("CanonProposal", () => requireCanonProposalRow(db, id)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) {
+        return page;
+      }
+      return capture("CanonProposal", () =>
+        runTx(async (tx) => {
+          const filters: SQL[] = [];
+          if (query.conversationId !== undefined) {
+            filters.push(eq(pgCanonProposalsTable.conversationId, query.conversationId));
+          }
+          if (query.worldId !== undefined) {
+            filters.push(eq(pgCanonProposalsTable.worldId, query.worldId));
+          }
+          if (query.status !== undefined) {
+            filters.push(eq(pgCanonProposalsTable.status, query.status));
+          }
+          const where = combineFilters(filters);
+          const [countRow] = await tx
+            .select({ count: sql<number>`count(*)::int` })
+            .from(pgCanonProposalsTable)
+            .where(where);
+          const rows = await tx
+            .select()
+            .from(pgCanonProposalsTable)
+            .where(where)
+            .orderBy(desc(pgCanonProposalsTable.createdAt), desc(pgCanonProposalsTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset);
+          return paginateResult(
+            rows.map(mapCanonProposalRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    confirm: (id, expectedVersion) =>
+      capture("CanonProposal", () =>
+        runTx(async (tx) => {
+          const current = await requireCanonProposalRow(tx, id);
+          const resolved = resolveCanonProposal(current, "confirmed", clock, expectedVersion);
+          let world = await requireActiveWorld(tx, current.worldId);
+          let canonBumped = false;
+
+          for (const change of current.changes) {
+            if (change.kind === "update_world_description") {
+              const updated = updateWorld(
+                world,
+                {
+                  description: change.description,
+                  ...(canonBumped ? {} : { canonVersion: world.canonVersion + 1 }),
+                },
+                clock,
+              );
+              await writeWorldUpdate(tx, world.version, updated);
+              world = updated;
+              canonBumped = true;
+            } else if (
+              change.kind === "update_character_description" ||
+              change.kind === "update_character_status"
+            ) {
+              const character = await requireCharacterRow(tx, change.characterId);
+              if (character.worldId !== current.worldId) {
+                throw domainError(
+                  "INVALID_REFERENCE",
+                  "Character must belong to the conversation world",
+                  { characterId: change.characterId, worldId: current.worldId },
+                );
+              }
+              const updated =
+                change.kind === "update_character_description"
+                  ? updateCharacter(
+                      character,
+                      { description: change.description, expectedVersion: character.version },
+                      clock,
+                    )
+                  : updateCharacter(
+                      character,
+                      {
+                        currentState: { status: change.status },
+                        expectedVersion: character.version,
+                      },
+                      clock,
+                    );
+              const changed = await tx
+                .update(pgCharactersTable)
+                .set({
+                  description: updated.description,
+                  currentStateJson: updated.currentState,
+                  modifiedAt: updated.modifiedAt,
+                  version: updated.version,
+                })
+                .where(
+                  and(
+                    eq(pgCharactersTable.id, character.id),
+                    eq(pgCharactersTable.version, character.version),
+                  ),
+                )
+                .returning({ id: pgCharactersTable.id });
+              if (changed.length === 0) {
+                throw domainError(
+                  "CONFLICT",
+                  `Character ${character.id} was modified concurrently`,
+                );
+              }
+            } else {
+              const story = await requireStoryRow(tx, change.storyId);
+              if (story.worldId !== current.worldId) {
+                throw domainError(
+                  "INVALID_REFERENCE",
+                  "Story must belong to the conversation world",
+                  { storyId: change.storyId, worldId: current.worldId },
+                );
+              }
+              const updated = updateStory(
+                story,
+                { description: change.description, expectedVersion: story.version },
+                clock,
+              );
+              const changed = await tx
+                .update(pgStoriesTable)
+                .set({
+                  description: updated.description,
+                  modifiedAt: updated.modifiedAt,
+                  version: updated.version,
+                })
+                .where(
+                  and(eq(pgStoriesTable.id, story.id), eq(pgStoriesTable.version, story.version)),
+                )
+                .returning({ id: pgStoriesTable.id });
+              if (changed.length === 0) {
+                throw domainError("CONFLICT", `Story ${story.id} was modified concurrently`);
+              }
+            }
+          }
+
+          if (!canonBumped) {
+            const updated = updateWorld(world, { canonVersion: world.canonVersion + 1 }, clock);
+            await writeWorldUpdate(tx, world.version, updated);
+          }
+
+          const changed = await tx
+            .update(pgCanonProposalsTable)
+            .set({
+              status: resolved.status,
+              resolvedAt: resolved.resolvedAt,
+              version: resolved.version,
+            })
+            .where(
+              and(
+                eq(pgCanonProposalsTable.id, id),
+                eq(pgCanonProposalsTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgCanonProposalsTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Canon proposal ${id} was modified concurrently`);
+          }
+          return { proposal: resolved, appliedChanges: current.changes };
+        }),
+      ),
+
+    reject: (id, expectedVersion) =>
+      capture("CanonProposal", () =>
+        runTx(async (tx) => {
+          const current = await requireCanonProposalRow(tx, id);
+          const resolved = resolveCanonProposal(current, "rejected", clock, expectedVersion);
+          const changed = await tx
+            .update(pgCanonProposalsTable)
+            .set({
+              status: resolved.status,
+              resolvedAt: resolved.resolvedAt,
+              version: resolved.version,
+            })
+            .where(
+              and(
+                eq(pgCanonProposalsTable.id, id),
+                eq(pgCanonProposalsTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgCanonProposalsTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Canon proposal ${id} was modified concurrently`);
+          }
+          return resolved;
+        }),
+      ),
+  };
+
+  async function requireAiProviderRow(
+    executor: PostgresDrizzleLike,
+    id: string,
+  ) {
+    const [row] = await executor
+      .select()
+      .from(pgAiProvidersTable)
+      .where(eq(pgAiProvidersTable.id, id))
+      .limit(1);
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `AI provider ${id} was not found`, { id });
+    }
+    return mapAiProviderRow(row);
+  }
+
+  const aiProviders: AiProviderRepository = {
+    create: (input) =>
+      capture("AiProvider", () =>
+        runTx(async (tx) => {
+          const entity = createAiProvider(input, clock);
+          if (entity.isActive) {
+            await tx
+              .update(pgAiProvidersTable)
+              .set({ isActive: false })
+              .where(eq(pgAiProvidersTable.isActive, true));
+          }
+          await tx.insert(pgAiProvidersTable).values({
+            id: entity.id,
+            name: entity.name,
+            providerType: entity.providerType,
+            baseUrl: entity.baseUrl,
+            apiKey: entity.apiKey,
+            model: entity.model,
+            temperature: entity.temperature,
+            maxTokens: entity.maxTokens,
+            isActive: entity.isActive,
+            createdAt: entity.createdAt,
+            updatedAt: entity.updatedAt,
+            version: entity.version,
+          });
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("AiProvider", () => requireAiProviderRow(db, id)),
+
+    list: () =>
+      capture("AiProvider", async () => {
+        const rows = await db
+          .select()
+          .from(pgAiProvidersTable)
+          .orderBy(asc(pgAiProvidersTable.createdAt), asc(pgAiProvidersTable.id));
+        return rows.map(mapAiProviderRow);
+      }),
+
+    update: (id, input) =>
+      capture("AiProvider", () =>
+        runTx(async (tx) => {
+          const current = await requireAiProviderRow(tx, id);
+          const updated = updateAiProvider(current, input, clock);
+          if (updated.isActive) {
+            await tx
+              .update(pgAiProvidersTable)
+              .set({ isActive: false })
+              .where(
+                and(
+                  eq(pgAiProvidersTable.isActive, true),
+                  sql`${pgAiProvidersTable.id} <> ${id}`,
+                ),
+              );
+          }
+          const changed = await tx
+            .update(pgAiProvidersTable)
+            .set({
+              name: updated.name,
+              providerType: updated.providerType,
+              baseUrl: updated.baseUrl,
+              apiKey: updated.apiKey,
+              model: updated.model,
+              temperature: updated.temperature,
+              maxTokens: updated.maxTokens,
+              isActive: updated.isActive,
+              updatedAt: updated.updatedAt,
+              version: updated.version,
+            })
+            .where(
+              and(
+                eq(pgAiProvidersTable.id, id),
+                eq(pgAiProvidersTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgAiProvidersTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    delete: (id) =>
+      capture("AiProvider", () =>
+        runTx(async (tx) => {
+          const current = await requireAiProviderRow(tx, id);
+          await tx.delete(pgAiProvidersTable).where(eq(pgAiProvidersTable.id, id));
+          return current;
+        }),
+      ),
+
+    setActive: (id) =>
+      capture("AiProvider", () =>
+        runTx(async (tx) => {
+          const current = await requireAiProviderRow(tx, id);
+          const now = clock?.now() ?? new Date().toISOString();
+          await tx
+            .update(pgAiProvidersTable)
+            .set({ isActive: false })
+            .where(
+              and(
+                eq(pgAiProvidersTable.isActive, true),
+                sql`${pgAiProvidersTable.id} <> ${id}`,
+              ),
+            );
+          const updated = {
+            ...current,
+            isActive: true,
+            updatedAt: now,
+            version: current.version + 1,
+          };
+          const changed = await tx
+            .update(pgAiProvidersTable)
+            .set({ isActive: true, updatedAt: updated.updatedAt, version: updated.version })
+            .where(
+              and(
+                eq(pgAiProvidersTable.id, id),
+                eq(pgAiProvidersTable.version, current.version),
+              ),
+            )
+            .returning({ id: pgAiProvidersTable.id });
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `AI provider ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    getActive: () =>
+      capture("AiProvider", async () => {
+        const [row] = await db
+          .select()
+          .from(pgAiProvidersTable)
+          .where(eq(pgAiProvidersTable.isActive, true))
+          .orderBy(desc(pgAiProvidersTable.updatedAt), desc(pgAiProvidersTable.id))
+          .limit(1);
+        return row === undefined ? null : mapAiProviderRow(row);
+      }),
+  };
+
   return {
     universes,
     worlds,
@@ -1363,5 +2125,9 @@ export function createPostgresRepositories(
     stories,
     sessions,
     events,
+    conversations,
+    messages,
+    canonProposals,
+    aiProviders,
   };
 }

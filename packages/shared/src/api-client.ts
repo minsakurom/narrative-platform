@@ -1,12 +1,29 @@
 import {
   API_ROUTES,
+  aiProviderListResponseSchema,
+  aiProviderModelsResponseSchema,
+  aiProviderSchema,
+  aiProviderTestResponseSchema,
+  aiStatusResponseSchema,
+  createAiProviderRequestSchema,
+  updateAiProviderRequestSchema,
   apiErrorResponseSchema,
+  canonProposalDecisionResponseSchema,
+  canonProposalListResponseSchema,
+  canonProposalSchema,
   characterListResponseSchema,
   characterSchema,
   clientConfigSchema,
+  conversationListResponseSchema,
+  conversationMessagesRoute,
+  conversationProposalsRoute,
+  conversationReplyRoute,
+  conversationSchema,
   createCharacterRequestSchema,
+  createConversationRequestSchema,
   createEventRequestSchema,
   createLocationRequestSchema,
+  createMessageRequestSchema,
   createRelationshipRequestSchema,
   createSessionRequestSchema,
   createStoryRequestSchema,
@@ -18,8 +35,12 @@ import {
   interactionResponseSchema,
   locationListResponseSchema,
   locationSchema,
+  messageListResponseSchema,
+  messageSchema,
   relationshipListResponseSchema,
   relationshipSchema,
+  replyResponseSchema,
+  resolveCanonProposalRequestSchema,
   sessionInteractionsRoute,
   sessionLifecycleResponseSchema,
   sessionLifecycleRoute,
@@ -34,6 +55,7 @@ import {
   universeListResponseSchema,
   universeSchema,
   updateCharacterRequestSchema,
+  updateConversationRequestSchema,
   updateLocationRequestSchema,
   updateRelationshipRequestSchema,
   updateSessionRequestSchema,
@@ -42,14 +64,27 @@ import {
   updateWorldRequestSchema,
   worldListResponseSchema,
   worldSchema,
+  type AiProviderDto,
+  type AiProviderListResponse,
+  type AiProviderModelsResponse,
+  type AiProviderTestResponse,
+  type AiStatusResponse,
   type ApiErrorResponse,
+  type CanonProposalDecisionResponse,
+  type CanonProposalDto,
+  type CanonProposalListResponse,
   type CharacterDto,
   type CharacterListResponse,
   type ClientConfig,
   type ClientConfigInput,
+  type ConversationDto,
+  type ConversationListResponse,
+  type CreateAiProviderRequest,
   type CreateCharacterRequest,
+  type CreateConversationRequest,
   type CreateEventRequest,
   type CreateLocationRequest,
+  type CreateMessageRequest,
   type CreateRelationshipRequest,
   type CreateSessionRequest,
   type CreateStoryRequest,
@@ -62,8 +97,12 @@ import {
   type InteractionResponse,
   type LocationDto,
   type LocationListResponse,
+  type MessageDto,
+  type MessageListResponse,
   type RelationshipDto,
   type RelationshipListResponse,
+  type ReplyResponse,
+  type ResolveCanonProposalRequest,
   type SessionDto,
   type SessionLifecycleActionDto,
   type SessionLifecycleRequest,
@@ -76,7 +115,9 @@ import {
   type TransitionSessionRequest,
   type UniverseDto,
   type UniverseListResponse,
+  type UpdateAiProviderRequest,
   type UpdateCharacterRequest,
+  type UpdateConversationRequest,
   type UpdateLocationRequest,
   type UpdateRelationshipRequest,
   type UpdateSessionRequest,
@@ -144,6 +185,23 @@ export interface EventListQuery extends PaginationQuery {
   readonly worldId?: string;
   readonly sessionId?: string;
   readonly eventType?: string;
+}
+
+export interface ConversationListQuery extends PaginationQuery {
+  readonly worldId?: string;
+  readonly characterId?: string;
+  readonly status?: ConversationDto["status"];
+  readonly includeArchived?: boolean;
+}
+
+export interface MessageListQuery extends PaginationQuery {
+  readonly order?: "asc" | "desc";
+}
+
+export interface CanonProposalListQuery extends PaginationQuery {
+  readonly conversationId?: string;
+  readonly worldId?: string;
+  readonly status?: CanonProposalDto["status"];
 }
 
 function buildQuery(path: string, query: Readonly<Record<string, QueryValue>> | undefined): string {
@@ -342,11 +400,11 @@ export class NarrativeApiClient {
     options: RequestOptions = {},
   ): Promise<CharacterDto> {
     const body = updateCharacterRequestSchema.parse(input);
-    return this.request(
-      `${API_ROUTES.characters}/${encodePathSegment(id)}`,
-      characterSchema,
-      { ...options, method: "PATCH", body },
-    );
+    return this.request(`${API_ROUTES.characters}/${encodePathSegment(id)}`, characterSchema, {
+      ...options,
+      method: "PATCH",
+      body,
+    });
   }
 
   archiveCharacter(id: string, options: RequestOptions = {}): Promise<CharacterDto> {
@@ -629,6 +687,249 @@ export class NarrativeApiClient {
     options: RequestOptions = {},
   ): Promise<SessionRecoveryResponse> {
     return this.request(sessionRecoveryRoute(sessionId), sessionRecoveryResponseSchema, options);
+  }
+
+  getAiStatus(options: RequestOptions = {}): Promise<AiStatusResponse> {
+    return this.request(API_ROUTES.aiStatus, aiStatusResponseSchema, options);
+  }
+
+  listAiProviders(
+    options: RequestOptions = {},
+  ): Promise<AiProviderListResponse> {
+    return this.request(API_ROUTES.aiProviders, aiProviderListResponseSchema, options);
+  }
+
+  getAiProvider(id: string, options: RequestOptions = {}): Promise<AiProviderDto> {
+    return this.request(
+      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}`,
+      aiProviderSchema,
+      options,
+    );
+  }
+
+  createAiProvider(
+    input: CreateAiProviderRequest,
+    options: RequestOptions = {},
+  ): Promise<AiProviderDto> {
+    const body = createAiProviderRequestSchema.parse(input);
+    return this.request(API_ROUTES.aiProviders, aiProviderSchema, {
+      ...options,
+      method: "POST",
+      body,
+    });
+  }
+
+  updateAiProvider(
+    id: string,
+    input: UpdateAiProviderRequest,
+    options: RequestOptions = {},
+  ): Promise<AiProviderDto> {
+    const body = updateAiProviderRequestSchema.parse(input);
+    return this.request(
+      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}`,
+      aiProviderSchema,
+      { ...options, method: "PATCH", body },
+    );
+  }
+
+  deleteAiProvider(id: string, options: RequestOptions = {}): Promise<AiProviderDto> {
+    return this.request(
+      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}`,
+      aiProviderSchema,
+      { ...options, method: "DELETE" },
+    );
+  }
+
+  activateAiProvider(id: string, options: RequestOptions = {}): Promise<AiProviderDto> {
+    return this.request(
+      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}/activate`,
+      aiProviderSchema,
+      { ...options, method: "POST" },
+    );
+  }
+
+  testAiProvider(id: string, options: RequestOptions = {}): Promise<AiProviderTestResponse> {
+    return this.request(
+      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}/test`,
+      aiProviderTestResponseSchema,
+      { ...options, method: "POST" },
+    );
+  }
+
+  listAiProviderModels(
+    id: string,
+    options: RequestOptions = {},
+  ): Promise<AiProviderModelsResponse> {
+    return this.request(
+      `${API_ROUTES.aiProviders}/${encodePathSegment(id)}/models`,
+      aiProviderModelsResponseSchema,
+      options,
+    );
+  }
+
+  listConversations(
+    query: ConversationListQuery = {},
+    options: RequestOptions = {},
+  ): Promise<ConversationListResponse> {
+    return this.request(
+      buildQuery(API_ROUTES.conversations, {
+        limit: query.limit,
+        offset: query.offset,
+        worldId: query.worldId,
+        characterId: query.characterId,
+        status: query.status,
+        includeArchived: query.includeArchived,
+      }),
+      conversationListResponseSchema,
+      options,
+    );
+  }
+
+  createConversation(
+    input: CreateConversationRequest,
+    options: RequestOptions = {},
+  ): Promise<ConversationDto> {
+    const body = createConversationRequestSchema.parse(input);
+    return this.request(API_ROUTES.conversations, conversationSchema, {
+      ...options,
+      method: "POST",
+      body,
+    });
+  }
+
+  getConversation(id: string, options: RequestOptions = {}): Promise<ConversationDto> {
+    return this.request(
+      `${API_ROUTES.conversations}/${encodePathSegment(id)}`,
+      conversationSchema,
+      options,
+    );
+  }
+
+  updateConversation(
+    id: string,
+    input: UpdateConversationRequest,
+    options: RequestOptions = {},
+  ): Promise<ConversationDto> {
+    const body = updateConversationRequestSchema.parse(input);
+    return this.request(
+      `${API_ROUTES.conversations}/${encodePathSegment(id)}`,
+      conversationSchema,
+      { ...options, method: "PATCH", body },
+    );
+  }
+
+  archiveConversation(id: string, options: RequestOptions = {}): Promise<ConversationDto> {
+    return this.request(
+      `${API_ROUTES.conversations}/${encodePathSegment(id)}/archive`,
+      conversationSchema,
+      { ...options, method: "POST" },
+    );
+  }
+
+  listConversationMessages(
+    conversationId: string,
+    query: MessageListQuery = {},
+    options: RequestOptions = {},
+  ): Promise<MessageListResponse> {
+    return this.request(
+      buildQuery(conversationMessagesRoute(conversationId), {
+        limit: query.limit,
+        offset: query.offset,
+        order: query.order,
+      }),
+      messageListResponseSchema,
+      options,
+    );
+  }
+
+  appendConversationMessage(
+    conversationId: string,
+    input: CreateMessageRequest,
+    options: RequestOptions = {},
+  ): Promise<MessageDto> {
+    const body = createMessageRequestSchema.parse(input);
+    return this.request(conversationMessagesRoute(conversationId), messageSchema, {
+      ...options,
+      method: "POST",
+      body,
+    });
+  }
+
+  generateConversationReply(
+    conversationId: string,
+    options: RequestOptions = {},
+  ): Promise<ReplyResponse> {
+    return this.request(conversationReplyRoute(conversationId), replyResponseSchema, {
+      ...options,
+      method: "POST",
+    });
+  }
+
+  listConversationProposals(
+    conversationId: string,
+    query: Pick<CanonProposalListQuery, "limit" | "offset" | "status"> = {},
+    options: RequestOptions = {},
+  ): Promise<CanonProposalListResponse> {
+    return this.request(
+      buildQuery(conversationProposalsRoute(conversationId), {
+        limit: query.limit,
+        offset: query.offset,
+        status: query.status,
+      }),
+      canonProposalListResponseSchema,
+      options,
+    );
+  }
+
+  listCanonProposals(
+    query: CanonProposalListQuery = {},
+    options: RequestOptions = {},
+  ): Promise<CanonProposalListResponse> {
+    return this.request(
+      buildQuery(API_ROUTES.canonProposals, {
+        limit: query.limit,
+        offset: query.offset,
+        conversationId: query.conversationId,
+        worldId: query.worldId,
+        status: query.status,
+      }),
+      canonProposalListResponseSchema,
+      options,
+    );
+  }
+
+  getCanonProposal(id: string, options: RequestOptions = {}): Promise<CanonProposalDto> {
+    return this.request(
+      `${API_ROUTES.canonProposals}/${encodePathSegment(id)}`,
+      canonProposalSchema,
+      options,
+    );
+  }
+
+  confirmCanonProposal(
+    id: string,
+    input: ResolveCanonProposalRequest,
+    options: RequestOptions = {},
+  ): Promise<CanonProposalDecisionResponse> {
+    const body = resolveCanonProposalRequestSchema.parse(input);
+    return this.request(
+      `${API_ROUTES.canonProposals}/${encodePathSegment(id)}/confirm`,
+      canonProposalDecisionResponseSchema,
+      { ...options, method: "POST", body },
+    );
+  }
+
+  rejectCanonProposal(
+    id: string,
+    input: ResolveCanonProposalRequest,
+    options: RequestOptions = {},
+  ): Promise<CanonProposalDto> {
+    const body = resolveCanonProposalRequestSchema.parse(input);
+    return this.request(
+      `${API_ROUTES.canonProposals}/${encodePathSegment(id)}/reject`,
+      canonProposalSchema,
+      { ...options, method: "POST", body },
+    );
   }
 
   private async request<T>(

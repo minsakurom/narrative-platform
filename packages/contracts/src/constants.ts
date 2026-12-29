@@ -14,6 +14,10 @@ export const API_ROUTES = {
   stories: `${API_PREFIX}/stories`,
   sessions: `${API_PREFIX}/sessions`,
   events: `${API_PREFIX}/events`,
+  conversations: `${API_PREFIX}/conversations`,
+  canonProposals: `${API_PREFIX}/canon-proposals`,
+  aiStatus: `${API_PREFIX}/ai/status`,
+  aiProviders: `${API_PREFIX}/ai/providers`,
 } as const;
 
 export type ApiRoute = (typeof API_ROUTES)[keyof typeof API_ROUTES];

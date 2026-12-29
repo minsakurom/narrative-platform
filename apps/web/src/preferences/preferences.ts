@@ -59,7 +59,12 @@ export const TEXT_SCALES = ["standard", "large"] as const;
 
 export function createDefaultPreferences(): Preferences {
   return {
-    density: { studio: "balanced", observatory: "balanced", archive: "balanced" },
+    density: {
+      studio: "balanced",
+      characters: "balanced",
+      observatory: "balanced",
+      archive: "balanced",
+    },
     appearance: { textScale: "standard", palette: "obsidian", language: "en" },
     navigation: { style: "adaptive" },
     workspace: { restoreLastEnvironment: false },
@@ -74,6 +79,7 @@ export function createDefaultContext(): NavigationContextState {
     lastSections: {},
     panels: {
       studio: { inspector: false, activity: false },
+      characters: { inspector: false, activity: false },
       observatory: { inspector: false, activity: false },
       archive: { inspector: false, activity: false },
     },
@@ -96,6 +102,9 @@ export function sanitizePreferences(value: unknown): Preferences {
   const densityInput = isRecord(value.density) ? value.density : {};
   const density = {
     studio: isDensity(densityInput.studio) ? densityInput.studio : defaults.density.studio,
+    characters: isDensity(densityInput.characters)
+      ? densityInput.characters
+      : defaults.density.characters,
     observatory: isDensity(densityInput.observatory)
       ? densityInput.observatory
       : defaults.density.observatory,
@@ -210,7 +219,13 @@ export function sanitizeContext(value: unknown): NavigationContextState {
 
   const lastSections: Partial<Record<Exclude<Environment, "home">, string>> = {};
   if (isRecord(value.lastSections)) {
-    for (const environment of ["studio", "observatory", "archive", "settings"] as const) {
+    for (const environment of [
+      "studio",
+      "characters",
+      "observatory",
+      "archive",
+      "settings",
+    ] as const) {
       const section = value.lastSections[environment];
       if (typeof section === "string" && isSection(environment, section)) {
         lastSections[environment] = section;
@@ -221,6 +236,7 @@ export function sanitizeContext(value: unknown): NavigationContextState {
   const panelsInput = isRecord(value.panels) ? value.panels : {};
   const panels = {
     studio: sanitizePanel(panelsInput.studio),
+    characters: sanitizePanel(panelsInput.characters),
     observatory: sanitizePanel(panelsInput.observatory),
     archive: sanitizePanel(panelsInput.archive),
   };

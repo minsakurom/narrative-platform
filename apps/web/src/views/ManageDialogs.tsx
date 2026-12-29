@@ -314,6 +314,11 @@ export function EditCharacterDialog({
   const [conditions, setConditions] = useState(character.currentState.conditions.join(", "));
   const [traits, setTraits] = useState(character.personality.traits.join(", "));
   const [temperament, setTemperament] = useState(character.personality.temperament ?? "");
+  const [portraitUrl, setPortraitUrl] = useState(
+    typeof character.metadata["portraitUrl"] === "string"
+      ? (character.metadata["portraitUrl"] as string)
+      : "",
+  );
 
   function listFromCsv(raw: string): readonly string[] {
     const seen = new Set<string>();
@@ -335,6 +340,13 @@ export function EditCharacterDialog({
       return { ok: false, message: t("A current state label is required.") };
     }
     try {
+      const nextMetadata: Record<string, unknown> = { ...character.metadata };
+      const trimmedPortrait = portraitUrl.trim();
+      if (trimmedPortrait.length > 0) {
+        nextMetadata["portraitUrl"] = trimmedPortrait;
+      } else {
+        delete nextMetadata["portraitUrl"];
+      }
       const updated = await app.client.updateCharacter(character.id, {
         name: trimmed,
         description: description.trim(),
@@ -348,6 +360,7 @@ export function EditCharacterDialog({
           status: trimmedStatus,
           conditions: [...listFromCsv(conditions)],
         },
+        metadata: nextMetadata,
         expectedVersion: character.version,
       });
       toast.notify({ tone: "success", title: t("Character updated"), description: updated.name });
@@ -424,6 +437,24 @@ export function EditCharacterDialog({
           maxLength={200}
           autoComplete="off"
         />
+      </label>
+      <label className="field">
+        <span className="field__label">{t("Portrait URL (optional)")}</span>
+        <input
+          className="input"
+          name="portraitUrl"
+          type="url"
+          value={portraitUrl}
+          onChange={(event) => setPortraitUrl(event.target.value)}
+          maxLength={2000}
+          placeholder="https://…"
+          autoComplete="off"
+        />
+        <span className="field__hint">
+          {t(
+            "Stored in character metadata as portraitUrl. Only http(s), root-relative or base64 image URLs are rendered; otherwise a monogram is shown.",
+          )}
+        </span>
       </label>
       <label className="field">
         <span className="field__label">{t("Description")}</span>

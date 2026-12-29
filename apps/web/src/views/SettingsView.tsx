@@ -73,9 +73,9 @@ function ChoiceGroup<T extends string>({
 }
 
 const DENSITY_DESCRIPTIONS: Readonly<Record<(typeof DENSITIES)[number], string>> = {
-  compact: t("Tighter rows and controls for scanning long lists and dense records."),
-  balanced: t("Default rhythm: comfortable reading without wasting vertical space."),
-  spacious: t("Larger controls and more whitespace for deliberate review sessions."),
+  compact: "Tighter rows and controls for scanning long lists and dense records.",
+  balanced: "Default rhythm: comfortable reading without wasting vertical space.",
+  spacious: "Larger controls and more whitespace for deliberate review sessions.",
 };
 
 function PaletteChoiceGroup({

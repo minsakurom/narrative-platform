@@ -221,6 +221,90 @@ CREATE INDEX IF NOT EXISTS idx_events_caused_by
   ON events (caused_by_event_id);
 `,
   },
+  {
+    version: 4,
+    name: "0004_conversations_messages_canon_proposals",
+    sql: `
+CREATE UNIQUE INDEX IF NOT EXISTS uq_characters_world_id
+  ON characters (world_id, id);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id TEXT PRIMARY KEY NOT NULL,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
+  character_id TEXT NOT NULL,
+  story_id TEXT,
+  title TEXT NOT NULL,
+  scene TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('active', 'archived')),
+  metadata_json JSONB NOT NULL,
+  created_at TEXT NOT NULL,
+  modified_at TEXT NOT NULL,
+  archived_at TEXT,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  UNIQUE (world_id, id),
+  FOREIGN KEY (world_id, character_id) REFERENCES characters(world_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (world_id, story_id) REFERENCES stories(world_id, id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversations_world_character
+  ON conversations (world_id, character_id, status, created_at, id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY NOT NULL,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
+  sequence INTEGER NOT NULL CHECK (sequence >= 1),
+  role TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+  author_name TEXT NOT NULL,
+  content TEXT NOT NULL,
+  metadata_json JSONB NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (conversation_id, sequence)
+);
+
+CREATE TABLE IF NOT EXISTS canon_proposals (
+  id TEXT PRIMARY KEY NOT NULL,
+  conversation_id TEXT NOT NULL,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE RESTRICT,
+  summary TEXT NOT NULL,
+  changes_json JSONB NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'confirmed', 'rejected')),
+  created_at TEXT NOT NULL,
+  resolved_at TEXT,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  FOREIGN KEY (world_id, conversation_id) REFERENCES conversations(world_id, id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS idx_canon_proposals_conversation
+  ON canon_proposals (conversation_id, status, created_at, id);
+
+CREATE INDEX IF NOT EXISTS idx_canon_proposals_world
+  ON canon_proposals (world_id, status, created_at, id);
+`,
+  },
+  {
+    version: 5,
+    name: "0005_ai_providers",
+    sql: `
+CREATE TABLE IF NOT EXISTS ai_providers (
+  id TEXT PRIMARY KEY NOT NULL,
+  name TEXT NOT NULL,
+  provider_type TEXT NOT NULL CHECK (provider_type IN ('openai', 'openai-compatible', 'ollama')),
+  base_url TEXT NOT NULL,
+  api_key TEXT,
+  model TEXT NOT NULL,
+  temperature DOUBLE PRECISION NOT NULL DEFAULT 0.7,
+  max_tokens INTEGER,
+  is_active BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL CHECK (version >= 1)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_providers_active
+  ON ai_providers (is_active, created_at, id);
+`,
+  },
 ];
 
 export interface PostgresMigrationRow {

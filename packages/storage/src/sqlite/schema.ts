@@ -4,6 +4,7 @@ import {
   foreignKey,
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -82,6 +83,7 @@ export const charactersTable = sqliteTable(
     version: integer("version").notNull(),
   },
   (table) => [
+    uniqueIndex("uq_characters_world_id").on(table.worldId, table.id),
     check("chk_characters_version", sql`${table.version} >= 1`),
     index("idx_characters_world_id").on(table.worldId, table.archivedAt, table.createdAt, table.id),
   ],
@@ -256,6 +258,134 @@ export const eventsTable = sqliteTable(
   ],
 );
 
+export const conversationsTable = sqliteTable(
+  "conversations",
+  {
+    id: text("id").primaryKey(),
+    worldId: text("world_id")
+      .notNull()
+      .references(() => worldsTable.id, { onDelete: "restrict" }),
+    characterId: text("character_id").notNull(),
+    storyId: text("story_id"),
+    title: text("title").notNull(),
+    scene: text("scene").notNull(),
+    status: text("status").notNull(),
+    metadataJson: text("metadata_json").notNull(),
+    createdAt: text("created_at").notNull(),
+    modifiedAt: text("modified_at").notNull(),
+    archivedAt: text("archived_at"),
+    version: integer("version").notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_conversations_world_id").on(table.worldId, table.id),
+    foreignKey({
+      columns: [table.worldId, table.characterId],
+      foreignColumns: [charactersTable.worldId, charactersTable.id],
+      name: "fk_conversations_character_same_world",
+    }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.worldId, table.storyId],
+      foreignColumns: [storiesTable.worldId, storiesTable.id],
+      name: "fk_conversations_story_same_world",
+    }).onDelete("restrict"),
+    check("chk_conversations_status", sql`${table.status} IN ('active', 'archived')`),
+    check("chk_conversations_version", sql`${table.version} >= 1`),
+    index("idx_conversations_world_character").on(
+      table.worldId,
+      table.characterId,
+      table.status,
+      table.createdAt,
+      table.id,
+    ),
+  ],
+);
+
+export const messagesTable = sqliteTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversationsTable.id, { onDelete: "restrict" }),
+    sequence: integer("sequence").notNull(),
+    role: text("role").notNull(),
+    authorName: text("author_name").notNull(),
+    content: text("content").notNull(),
+    metadataJson: text("metadata_json").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_messages_conversation_sequence").on(table.conversationId, table.sequence),
+    check("chk_messages_sequence", sql`${table.sequence} >= 1`),
+    check("chk_messages_role", sql`${table.role} IN ('user', 'assistant', 'system')`),
+  ],
+);
+
+export const canonProposalsTable = sqliteTable(
+  "canon_proposals",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id").notNull(),
+    worldId: text("world_id")
+      .notNull()
+      .references(() => worldsTable.id, { onDelete: "restrict" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messagesTable.id, { onDelete: "restrict" }),
+    summary: text("summary").notNull(),
+    changesJson: text("changes_json").notNull(),
+    status: text("status").notNull(),
+    createdAt: text("created_at").notNull(),
+    resolvedAt: text("resolved_at"),
+    version: integer("version").notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.worldId, table.conversationId],
+      foreignColumns: [conversationsTable.worldId, conversationsTable.id],
+      name: "fk_canon_proposals_conversation_same_world",
+    }).onDelete("restrict"),
+    check(
+      "chk_canon_proposals_status",
+      sql`${table.status} IN ('pending', 'confirmed', 'rejected')`,
+    ),
+    check("chk_canon_proposals_version", sql`${table.version} >= 1`),
+    index("idx_canon_proposals_conversation").on(
+      table.conversationId,
+      table.status,
+      table.createdAt,
+      table.id,
+    ),
+    index("idx_canon_proposals_world").on(table.worldId, table.status, table.createdAt, table.id),
+  ],
+);
+
+export const aiProvidersTable = sqliteTable(
+  "ai_providers",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    providerType: text("provider_type").notNull(),
+    baseUrl: text("base_url").notNull(),
+    apiKey: text("api_key"),
+    model: text("model").notNull(),
+    temperature: real("temperature").notNull().default(0.7),
+    maxTokens: integer("max_tokens"),
+    isActive: integer("is_active").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+    version: integer("version").notNull(),
+  },
+  (table) => [
+    check(
+      "chk_ai_providers_type",
+      sql`${table.providerType} IN ('openai', 'openai-compatible', 'ollama')`,
+    ),
+    check("chk_ai_providers_version", sql`${table.version} >= 1`),
+    index("idx_ai_providers_active").on(table.isActive, table.createdAt, table.id),
+  ],
+);
+
 export const sqliteSchema = {
   schemaMigrations: schemaMigrationsTable,
   universes: universesTable,
@@ -266,4 +396,8 @@ export const sqliteSchema = {
   stories: storiesTable,
   sessions: sessionsTable,
   events: eventsTable,
+  conversations: conversationsTable,
+  messages: messagesTable,
+  canonProposals: canonProposalsTable,
+  aiProviders: aiProvidersTable,
 };

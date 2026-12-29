@@ -21,6 +21,7 @@ export type IconName =
   | "world"
   | "story"
   | "character"
+  | "conversation"
   | "location"
   | "relationship"
   | "timeline"
@@ -34,6 +35,7 @@ export type IconName =
   | "workspace"
   | "accessibility"
   | "reference"
+  | "provider"
   | "layers"
   | "arrowRight"
   | "arrowLeft"
@@ -163,6 +165,12 @@ const PATHS: Readonly<Record<IconName, ReactNode>> = {
       <path d="M5 20a7 7 0 0 1 14 0" />
     </>
   ),
+  conversation: (
+    <>
+      <path d="M4 5h16v11H9l-5 4z" />
+      <path d="M8 9.5h8M8 12.5h5" />
+    </>
+  ),
   location: (
     <>
       <path d="M12 21s6.5-6.1 6.5-11a6.5 6.5 0 1 0-13 0C5.5 14.9 12 21 12 21Z" />
@@ -243,6 +251,13 @@ const PATHS: Readonly<Record<IconName, ReactNode>> = {
     <>
       <rect x="4" y="4" width="16" height="16" rx="1" />
       <path d="M8 9h8M8 13h8M8 17h5" />
+    </>
+  ),
+  provider: (
+    <>
+      <rect x="5" y="6" width="14" height="12" rx="3" />
+      <path d="M9 10.5h.01M15 10.5h.01M9.5 14h5" />
+      <path d="M12 3v3M8 21v-3M16 21v-3" />
     </>
   ),
   layers: (

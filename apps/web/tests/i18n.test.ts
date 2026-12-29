@@ -113,6 +113,7 @@ describe("PF-004 bilingual Spanish/English interface", () => {
       "Stories",
       "Characters",
       "Locations",
+      "Conversations",
       "Relationships",
       "Timeline",
       "Events",

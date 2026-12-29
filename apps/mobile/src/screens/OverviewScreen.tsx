@@ -2,56 +2,93 @@ import { APPLICATION_NAME } from "@narrative/contracts";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ErrorPanel } from "../components/ErrorPanel";
 import type { ConnectionState } from "../hooks/useBackendConnection";
-import { colors } from "../theme";
+import { DENSITY_METRICS, PALETTE_THEMES, type DensityMetrics, type PaletteTheme } from "../theme";
 
 interface OverviewScreenProps {
   readonly state: ConnectionState;
   readonly apiBaseUrl: string;
   readonly onRefresh: () => void;
+  readonly theme?: PaletteTheme;
+  readonly density?: DensityMetrics;
+  readonly t?: (key: string, vars?: Readonly<Record<string, string | number>>) => string;
 }
 
-export function OverviewScreen({ state, apiBaseUrl, onRefresh }: OverviewScreenProps) {
+const defaultT = (key: string): string => key;
+
+export function OverviewScreen({
+  state,
+  apiBaseUrl,
+  onRefresh,
+  theme = PALETTE_THEMES.obsidian,
+  density = DENSITY_METRICS.balanced,
+  t = defaultT,
+}: OverviewScreenProps) {
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
-        <Text style={styles.label}>APPLICATION IDENTITY</Text>
-        <Text style={styles.heading}>Narrative Platform</Text>
-        <Text style={styles.body}>
-          Modular narrative creation and simulation platform. This foundation build connects the
-          mobile client to the shared backend contracts.
+    <View style={[styles.container, { gap: density.gap }]}>
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            padding: density.pad,
+          },
+        ]}
+      >
+        <Text style={[styles.label, { color: theme.accent }]}>{t("APPLICATION IDENTITY")}</Text>
+        <Text style={[styles.heading, { color: theme.text }]}>{t("Narrative Platform")}</Text>
+        <Text style={[styles.body, { color: theme.muted, fontSize: density.bodyFont }]}>
+          {t(
+            "Modular narrative creation and simulation platform connecting the mobile client to shared contracts.",
+          )}
         </Text>
         <View style={styles.row}>
-          <Text style={styles.key}>Application id</Text>
-          <Text style={styles.value}>{APPLICATION_NAME}</Text>
+          <Text style={[styles.key, { color: theme.muted }]}>{t("Application id")}</Text>
+          <Text style={[styles.value, { color: theme.text }]}>{APPLICATION_NAME}</Text>
         </View>
         <View style={styles.row}>
-          <Text style={styles.key}>Backend version</Text>
-          <Text style={styles.value} testID="health-version">
-            {state.status === "connected" ? state.health.version : "Pending"}
+          <Text style={[styles.key, { color: theme.muted }]}>{t("Backend version")}</Text>
+          <Text style={[styles.value, { color: theme.text }]} testID="health-version">
+            {state.status === "connected" ? state.health.version : t("Pending")}
           </Text>
         </View>
       </View>
 
-      <View style={styles.card}>
+      <View
+        style={[
+          styles.card,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            padding: density.pad,
+          },
+        ]}
+      >
         <View style={styles.cardHeader}>
           <View style={styles.flex}>
-            <Text style={styles.label}>BACKEND CONNECTION</Text>
-            <Text style={styles.subheading}>System status</Text>
+            <Text style={[styles.label, { color: theme.accent }]}>{t("BACKEND CONNECTION")}</Text>
+            <Text style={[styles.subheading, { color: theme.text }]}>{t("System status")}</Text>
           </View>
           {state.status === "connected" ? (
             <Pressable
               accessibilityRole="button"
               onPress={onRefresh}
-              style={({ pressed }) => [styles.secondaryButton, pressed ? styles.pressed : null]}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                { borderColor: theme.border, backgroundColor: theme.surfaceAlt },
+                pressed ? styles.pressed : null,
+              ]}
             >
-              <Text style={styles.secondaryButtonText}>Refresh</Text>
+              <Text style={[styles.secondaryButtonText, { color: theme.text }]}>
+                {t("Refresh")}
+              </Text>
             </Pressable>
           ) : null}
         </View>
 
         <View style={styles.row}>
-          <Text style={styles.key}>Backend URL</Text>
-          <Text style={[styles.value, styles.mono]} testID="backend-url">
+          <Text style={[styles.key, { color: theme.muted }]}>{t("Backend URL")}</Text>
+          <Text style={[styles.value, styles.mono, { color: theme.text }]} testID="backend-url">
             {apiBaseUrl}
           </Text>
         </View>
@@ -59,27 +96,33 @@ export function OverviewScreen({ state, apiBaseUrl, onRefresh }: OverviewScreenP
         {state.status === "connected" ? (
           <>
             <View style={styles.row}>
-              <Text style={styles.key}>Health status</Text>
-              <Text style={styles.value}>{state.health.status}</Text>
+              <Text style={[styles.key, { color: theme.muted }]}>{t("Health status")}</Text>
+              <Text style={[styles.value, { color: theme.text }]}>{state.health.status}</Text>
             </View>
             <View style={styles.row}>
-              <Text style={styles.key}>Server timestamp</Text>
-              <Text style={[styles.value, styles.mono]}>{state.health.timestamp}</Text>
+              <Text style={[styles.key, { color: theme.muted }]}>{t("Server timestamp")}</Text>
+              <Text style={[styles.value, styles.mono, { color: theme.text }]}>
+                {state.health.timestamp}
+              </Text>
             </View>
             <View style={styles.row}>
-              <Text style={styles.key}>Last checked</Text>
-              <Text style={[styles.value, styles.mono]}>{state.checkedAt}</Text>
+              <Text style={[styles.key, { color: theme.muted }]}>{t("Last checked")}</Text>
+              <Text style={[styles.value, styles.mono, { color: theme.text }]}>
+                {state.checkedAt}
+              </Text>
             </View>
           </>
         ) : null}
 
         {state.status === "checking" ? (
-          <Text style={styles.notice}>
-            Contacting the backend and validating shared contracts...
+          <Text style={[styles.notice, { color: theme.muted }]}>
+            {t("Contacting the backend and validating shared contracts...")}
           </Text>
         ) : null}
 
-        {state.status === "error" ? <ErrorPanel failure={state.error} onRetry={onRefresh} /> : null}
+        {state.status === "error" ? (
+          <ErrorPanel failure={state.error} onRetry={onRefresh} theme={theme} t={t} />
+        ) : null}
       </View>
     </View>
   );
@@ -87,93 +130,69 @@ export function OverviewScreen({ state, apiBaseUrl, onRefresh }: OverviewScreenP
 
 const styles = StyleSheet.create({
   container: {
-    gap: 16,
+    gap: 14,
   },
   card: {
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 18,
-    padding: 18,
+    borderRadius: 12,
     gap: 8,
   },
   cardHeader: {
     flexDirection: "row",
-    alignItems: "flex-start",
     justifyContent: "space-between",
+    alignItems: "center",
     gap: 12,
   },
   flex: {
     flex: 1,
   },
   label: {
-    color: colors.accent,
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 1.2,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
   },
   heading: {
-    color: colors.text,
-    fontSize: 24,
-    fontWeight: "800",
-    marginTop: 2,
+    fontSize: 22,
+    fontWeight: "700",
   },
   subheading: {
-    color: colors.text,
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: "700",
-    marginTop: 2,
   },
   body: {
-    color: colors.muted,
-    fontSize: 14,
     lineHeight: 20,
-    marginBottom: 6,
+    marginBottom: 4,
   },
   row: {
     gap: 2,
-    marginTop: 6,
+    paddingTop: 6,
   },
   key: {
-    color: colors.muted,
-    fontSize: 10,
-    fontWeight: "700",
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
+    fontSize: 12,
   },
   value: {
-    color: colors.text,
     fontSize: 14,
+    fontWeight: "600",
   },
   mono: {
+    fontFamily: "monospace",
     fontSize: 12,
-    lineHeight: 18,
   },
   notice: {
-    marginTop: 10,
-    padding: 12,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.border,
-    borderRadius: 10,
-    color: colors.muted,
+    marginTop: 6,
     fontSize: 13,
-    lineHeight: 19,
   },
   secondaryButton: {
     borderWidth: 1,
-    borderColor: "rgba(183, 148, 255, 0.4)",
-    backgroundColor: "rgba(183, 148, 255, 0.14)",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
   secondaryButtonText: {
-    color: colors.text,
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: "700",
   },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.78,
   },
 });

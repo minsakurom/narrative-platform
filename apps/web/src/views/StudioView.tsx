@@ -10,6 +10,7 @@ import type {
 } from "@narrative/contracts";
 import { Badge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
+import { CharacterPortrait } from "../components/CharacterPortrait";
 import { DataTable, type DataTableColumn } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
@@ -31,6 +32,8 @@ import {
   EditUniverseDialog,
   EditWorldDialog,
 } from "./ManageDialogs";
+import { ConversationsSection } from "./ConversationsSection";
+import { characterContextLine } from "./characterVisual";
 import { DetailRow, EventFeed, NoWorldState, PageHeader, WorldNote } from "./shared";
 import { t } from "../i18n";
 
@@ -337,6 +340,8 @@ export function StudioView({ section }: { readonly section: string }) {
           <CharactersSection onSelect={(character) => select({ kind: "character", character })} />
         ) : section === "locations" ? (
           <LocationsSection onSelect={(location) => select({ kind: "location", location })} />
+        ) : section === "conversations" ? (
+          <ConversationsSection key={selectedWorldId ?? "no-world"} />
         ) : (
           <WorldsSection onSelect={(world) => select({ kind: "world", world })} />
         )}
@@ -1134,63 +1139,6 @@ function CharactersSection({ onSelect }: { readonly onSelect: (character: Charac
       character.currentState.status.toLowerCase().includes(normalized),
   );
 
-  const columns: readonly DataTableColumn<CharacterDto>[] = [
-    {
-      id: "name",
-      header: t("Character"),
-      cell: (character) => <span className="cell-title editorial">{character.name}</span>,
-    },
-    {
-      id: "status",
-      header: t("State"),
-      cell: (character) => <Badge tone="sage">{character.currentState.status}</Badge>,
-    },
-    {
-      id: "traits",
-      header: t("Traits"),
-      cell: (character) => (
-        <span className="subtle">
-          {character.personality.traits.length > 0 ? character.personality.traits.join(", ") : "—"}
-        </span>
-      ),
-      hideOnCompact: true,
-    },
-    {
-      id: "version",
-      header: t("Version"),
-      cell: (character) => <span className="mono">v{character.version}</span>,
-    },
-    {
-      id: "actions",
-      header: t("Actions"),
-      width: "92px",
-      cell: (character) => (
-        <span className="row-actions">
-          <IconButton
-            label={t("Edit character {name}", { name: character.name })}
-            icon="edit"
-            size="sm"
-            tooltip={false}
-            onClick={(event) => {
-              event.stopPropagation();
-              setEditing(character);
-            }}
-          />
-          <IconButton
-            label={t("Archive character {name}", { name: character.name })}
-            icon="archive"
-            size="sm"
-            tooltip={false}
-            onClick={(event) => {
-              event.stopPropagation();
-              setArchiving(character);
-            }}
-          />
-        </span>
-      ),
-    },
-  ];
-
   return (
     <div className="page" data-testid="studio-characters">
       <PageHeader
@@ -1248,16 +1196,56 @@ function CharactersSection({ onSelect }: { readonly onSelect: (character: Charac
                   onChange={setQuery}
                   placeholder={t("Filter by name, description or state")}
                 />
-                <DataTable
-                  columns={columns}
-                  rows={visible}
-                  getRowKey={(character) => character.id}
-                  caption={t("Characters in the selected world")}
-                  onRowActivate={onSelect}
-                  emptyContent={
-                    <span className="subtle">{t("No characters match this filter.")}</span>
-                  }
-                />
+                {visible.length === 0 ? (
+                  <p className="subtle">{t("No characters match this filter.")}</p>
+                ) : (
+                  <div className="character-grid" aria-label={t("Characters in the selected world")}>
+                    {visible.map((character) => (
+                      <article key={character.id} className="character-card">
+                        <div className="character-card__top">
+                          <CharacterPortrait character={character} size="md" />
+                          <div className="character-card__identity">
+                            <p className="eyebrow">{t("Character")} · v{character.version}</p>
+                            <h3 className="character-card__name editorial">{character.name}</h3>
+                            <Badge tone="sage">{character.currentState.status}</Badge>
+                          </div>
+                        </div>
+                        <p className="character-card__summary">
+                          {character.description.length > 0
+                            ? character.description
+                            : t("No description recorded.")}
+                        </p>
+                        <p className="character-card__context subtle">{characterContextLine(character)}</p>
+                        <div className="character-card__actions">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon="inspector"
+                            onClick={() => onSelect(character)}
+                          >
+                            {t("Inspect")}
+                          </Button>
+                          <span className="row-actions">
+                            <IconButton
+                              label={t("Edit character {name}", { name: character.name })}
+                              icon="edit"
+                              size="sm"
+                              tooltip={false}
+                              onClick={() => setEditing(character)}
+                            />
+                            <IconButton
+                              label={t("Archive character {name}", { name: character.name })}
+                              icon="archive"
+                              size="sm"
+                              tooltip={false}
+                              onClick={() => setArchiving(character)}
+                            />
+                          </span>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
                 {resource.state.data.hasMore ? (
                   <p className="subtle table-note">
                     {t("Showing the first {n} of {m} characters.", {
@@ -1324,7 +1312,7 @@ function CharactersSection({ onSelect }: { readonly onSelect: (character: Charac
   );
 }
 
-function NewCharacterDialog({
+export function NewCharacterDialog({
   worldId,
   onClose,
   onCreated,
@@ -1339,6 +1327,7 @@ function NewCharacterDialog({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState("active");
+  const [portraitUrl, setPortraitUrl] = useState("");
 
   async function submit(): Promise<FormSubmitResult> {
     const trimmed = name.trim();
@@ -1348,11 +1337,13 @@ function NewCharacterDialog({
       return { ok: false, message: t("An initial state label is required.") };
     }
     try {
+      const trimmedPortrait = portraitUrl.trim();
       const character = await app.client.createCharacter({
         worldId,
         name: trimmed,
         description: description.trim(),
         currentState: { status: trimmedStatus },
+        ...(trimmedPortrait.length > 0 ? { metadata: { portraitUrl: trimmedPortrait } } : {}),
       });
       onNotify(character);
       onCreated();
@@ -1395,6 +1386,21 @@ function NewCharacterDialog({
           autoComplete="off"
         />
         <span className="field__hint">{t("Stored as the character's current state status.")}</span>
+      </label>
+      <label className="field">
+        <span className="field__label">{t("Portrait URL (optional)")}</span>
+        <input
+          className="input"
+          type="url"
+          value={portraitUrl}
+          onChange={(event) => setPortraitUrl(event.target.value)}
+          maxLength={2000}
+          placeholder="https://…"
+          autoComplete="off"
+        />
+        <span className="field__hint">
+          {t("Stored in character metadata as portraitUrl; falls back to a monogram.")}
+        </span>
       </label>
       <label className="field">
         <span className="field__label">{t("Description")}</span>

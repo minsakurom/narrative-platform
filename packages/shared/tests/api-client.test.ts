@@ -262,6 +262,237 @@ interface CapturedRequest {
   readonly body: unknown;
 }
 
+describe("NarrativeApiClient conversation endpoints", () => {
+  it("supports conversation, message, AI reply and canon proposal methods through validated contracts", async () => {
+    const now = "2026-01-01T00:00:00.000Z";
+    const conversation = {
+      id: id(1),
+      worldId: id(2),
+      characterId: id(3),
+      storyId: null,
+      title: "Scene",
+      scene: "Dusk",
+      status: "active" as const,
+      metadata: {},
+      createdAt: now,
+      modifiedAt: now,
+      archivedAt: null,
+      version: 1,
+    };
+    const archivedConversation = {
+      ...conversation,
+      status: "archived" as const,
+      archivedAt: now,
+      version: 2,
+    };
+    const message = {
+      id: id(4),
+      conversationId: id(1),
+      sequence: 1,
+      role: "user" as const,
+      authorName: "You",
+      content: "Hello",
+      metadata: {},
+      createdAt: now,
+    };
+    const assistantMessage = {
+      ...message,
+      id: id(5),
+      sequence: 2,
+      role: "assistant" as const,
+      authorName: "Mara",
+      content: "Reply",
+      metadata: { source: "ai", model: "model" },
+    };
+    const proposal = {
+      id: id(6),
+      conversationId: id(1),
+      worldId: id(2),
+      messageId: id(5),
+      summary: "Change the world",
+      changes: [{ kind: "update_world_description" as const, description: "New description" }],
+      status: "pending" as const,
+      createdAt: now,
+      resolvedAt: null,
+      version: 1,
+    };
+    const confirmedProposal = {
+      ...proposal,
+      status: "confirmed" as const,
+      resolvedAt: now,
+      version: 2,
+    };
+    const rejectedProposal = {
+      ...proposal,
+      status: "rejected" as const,
+      resolvedAt: now,
+      version: 2,
+    };
+    const page = <T>(items: readonly T[]) => ({
+      items,
+      total: items.length,
+      limit: 10,
+      offset: 0,
+      hasMore: false,
+    });
+
+    const requests: CapturedRequest[] = [];
+    const fetchFn = async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body;
+      requests.push({ url, method, body });
+      const path = new URL(url).pathname;
+      const respond = (status: number, payload: unknown) =>
+        new Response(JSON.stringify(payload), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+
+      if (path === API_ROUTES.aiStatus) {
+        return respond(200, { configured: false, provider: null, model: null });
+      }
+      if (path === API_ROUTES.conversations && method === "GET") {
+        return respond(200, page([conversation]));
+      }
+      if (path === API_ROUTES.conversations && method === "POST") {
+        return respond(201, conversation);
+      }
+      if (path === `${API_ROUTES.conversations}/${id(1)}` && method === "GET") {
+        return respond(200, conversation);
+      }
+      if (path === `${API_ROUTES.conversations}/${id(1)}` && method === "PATCH") {
+        return respond(200, { ...conversation, title: "Updated", version: 2 });
+      }
+      if (path === `${API_ROUTES.conversations}/${id(1)}/archive`) {
+        return respond(200, archivedConversation);
+      }
+      if (path === `${API_ROUTES.conversations}/${id(1)}/messages` && method === "GET") {
+        return respond(200, page([message]));
+      }
+      if (path === `${API_ROUTES.conversations}/${id(1)}/messages` && method === "POST") {
+        return respond(201, message);
+      }
+      if (path === `${API_ROUTES.conversations}/${id(1)}/replies`) {
+        return respond(201, { message: assistantMessage, proposal });
+      }
+      if (path === `${API_ROUTES.conversations}/${id(1)}/proposals`) {
+        return respond(200, page([proposal]));
+      }
+      if (path === API_ROUTES.canonProposals && method === "GET") {
+        return respond(200, page([proposal]));
+      }
+      if (path === `${API_ROUTES.canonProposals}/${id(6)}` && method === "GET") {
+        return respond(200, proposal);
+      }
+      if (path === `${API_ROUTES.canonProposals}/${id(6)}/confirm`) {
+        return respond(200, { proposal: confirmedProposal, appliedChanges: proposal.changes });
+      }
+      if (path === `${API_ROUTES.canonProposals}/${id(6)}/reject`) {
+        return respond(200, rejectedProposal);
+      }
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "missing", requestId: "r" },
+      });
+    };
+    const client = createNarrativeApiClient(
+      { apiBaseUrl: "https://api.example.test" },
+      { fetchFn },
+    );
+
+    await expect(client.getAiStatus()).resolves.toEqual({
+      configured: false,
+      provider: null,
+      model: null,
+    });
+    const listed = await client.listConversations({
+      worldId: id(2),
+      characterId: id(3),
+      status: "active",
+      limit: 10,
+      offset: 0,
+    });
+    expect(listed.items[0]?.id).toBe(id(1));
+    await expect(
+      client.createConversation({
+        worldId: id(2),
+        characterId: id(3),
+        title: "Scene",
+        scene: "Dusk",
+      }),
+    ).resolves.toMatchObject({ id: id(1) });
+    await expect(client.getConversation(id(1))).resolves.toMatchObject({ id: id(1) });
+    await expect(
+      client.updateConversation(id(1), { title: "Updated", expectedVersion: 1 }),
+    ).resolves.toMatchObject({ title: "Updated", version: 2 });
+    await expect(client.archiveConversation(id(1))).resolves.toMatchObject({
+      status: "archived",
+    });
+    const messages = await client.listConversationMessages(id(1), {
+      limit: 10,
+      order: "asc",
+    });
+    expect(messages.items[0]?.sequence).toBe(1);
+    await expect(
+      client.appendConversationMessage(id(1), { role: "user", content: "Hello" }),
+    ).resolves.toMatchObject({ sequence: 1 });
+    const reply = await client.generateConversationReply(id(1));
+    expect(reply.proposal?.status).toBe("pending");
+    const conversationProposals = await client.listConversationProposals(id(1), {
+      status: "pending",
+    });
+    expect(conversationProposals.items[0]?.id).toBe(id(6));
+    const canonProposals = await client.listCanonProposals({
+      worldId: id(2),
+      status: "pending",
+    });
+    expect(canonProposals.items[0]?.id).toBe(id(6));
+    await expect(client.getCanonProposal(id(6))).resolves.toMatchObject({ id: id(6) });
+    const decision = await client.confirmCanonProposal(id(6), { expectedVersion: 1 });
+    expect(decision.proposal.status).toBe("confirmed");
+    expect(decision.appliedChanges).toHaveLength(1);
+    await expect(client.rejectCanonProposal(id(6), { expectedVersion: 2 })).resolves.toMatchObject({
+      status: "rejected",
+    });
+
+    const urls = requests.map((request) => request.url);
+    expect(urls).toContain(`https://api.example.test${API_ROUTES.aiStatus}`);
+    expect(urls).toContain(
+      `https://api.example.test${API_ROUTES.conversations}?limit=10&offset=0&worldId=${id(2)}&characterId=${id(3)}&status=active`,
+    );
+    expect(urls).toContain(
+      `https://api.example.test${API_ROUTES.conversations}/${id(1)}/messages?limit=10&order=asc`,
+    );
+    expect(urls).toContain(
+      `https://api.example.test${API_ROUTES.conversations}/${id(1)}/proposals?status=pending`,
+    );
+    expect(urls).toContain(
+      `https://api.example.test${API_ROUTES.canonProposals}?worldId=${id(2)}&status=pending`,
+    );
+
+    const byRoute = (method: string, path: string) =>
+      requests.find((request) => request.method === method && request.url.endsWith(path));
+    expect(byRoute("POST", `${API_ROUTES.conversations}/${id(1)}/messages`)?.body).toEqual({
+      role: "user",
+      content: "Hello",
+    });
+    expect(byRoute("PATCH", `${API_ROUTES.conversations}/${id(1)}`)?.body).toEqual({
+      title: "Updated",
+      expectedVersion: 1,
+    });
+    expect(byRoute("POST", `${API_ROUTES.canonProposals}/${id(6)}/confirm`)?.body).toEqual({
+      expectedVersion: 1,
+    });
+    expect(byRoute("POST", `${API_ROUTES.canonProposals}/${id(6)}/reject`)?.body).toEqual({
+      expectedVersion: 2,
+    });
+    expect(byRoute("POST", `${API_ROUTES.conversations}/${id(1)}/replies`)?.body).toBeUndefined();
+  });
+});
+
 describe("NarrativeApiClient narrative endpoints", () => {
   it("lists universes and worlds with validated pagination and query parameters", async () => {
     const universe = {

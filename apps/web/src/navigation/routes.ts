@@ -1,11 +1,19 @@
 import type { IconName } from "../components/Icon";
 
-export const ENVIRONMENTS = ["home", "studio", "observatory", "archive", "settings"] as const;
+export const ENVIRONMENTS = [
+  "home",
+  "studio",
+  "characters",
+  "observatory",
+  "archive",
+  "settings",
+] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
 
 export type DensityEnvironment = Exclude<Environment, "home" | "settings">;
 export const DENSITY_ENVIRONMENTS: readonly DensityEnvironment[] = [
   "studio",
+  "characters",
   "observatory",
   "archive",
 ];
@@ -44,6 +52,27 @@ export const STUDIO_SECTIONS = [
     label: "Locations",
     icon: "location",
     description: "Places and hierarchy inside the selected world.",
+  },
+  {
+    id: "conversations",
+    label: "Conversations",
+    icon: "conversation",
+    description: "Roleplay chat with characters using manual writing or AI-assisted replies.",
+  },
+] as const satisfies readonly NavSection[];
+
+export const CHARACTERS_SECTIONS = [
+  {
+    id: "catalog",
+    label: "Character catalog",
+    icon: "character",
+    description: "Visual library of characters with portrait, state and direct access to chat.",
+  },
+  {
+    id: "conversations",
+    label: "Conversations",
+    icon: "conversation",
+    description: "All persistent roleplay conversations in the selected world.",
   },
 ] as const satisfies readonly NavSection[];
 
@@ -118,7 +147,13 @@ export const SETTINGS_SECTIONS = [
     id: "density",
     label: "Density",
     icon: "density",
-    description: "Per-environment density for Studio, Observatory and Archive.",
+    description: "Per-environment density for Studio, Characters, Observatory and Archive.",
+  },
+  {
+    id: "ai",
+    label: "AI providers",
+    icon: "provider",
+    description: "Configure, discover models and test the active AI provider.",
   },
   {
     id: "navigation",
@@ -150,6 +185,7 @@ const SECTIONS_BY_ENVIRONMENT: Readonly<
   Record<Exclude<Environment, "home">, readonly NavSection[]>
 > = {
   studio: STUDIO_SECTIONS,
+  characters: CHARACTERS_SECTIONS,
   observatory: OBSERVATORY_SECTIONS,
   archive: ARCHIVE_SECTIONS,
   settings: SETTINGS_SECTIONS,
@@ -180,22 +216,28 @@ export const ENVIRONMENT_DEFINITIONS: readonly EnvironmentDefinition[] = [
     purpose: "Create and construct worlds, stories, characters and locations.",
   },
   {
+    id: "characters",
+    label: "Characters",
+    icon: "character",
+    purpose: "Browse the visual character catalog and open a roleplay conversation directly.",
+  },
+  {
     id: "observatory",
     label: "Observatory",
     icon: "observatory",
-    purpose: "Inspect relationships, timeline, events and derived analysis.",
+    purpose: "Inspect the interactive relationship graph, timeline, events and analysis.",
   },
   {
     id: "archive",
     label: "Archive",
     icon: "archive",
-    purpose: "Consult the catalog, current versions, event history and sessions.",
+    purpose: "Consult the library, current versions, event history and sessions.",
   },
   {
     id: "settings",
     label: "Settings",
     icon: "settings",
-    purpose: "Functional appearance, density, navigation, workspace and accessibility options.",
+    purpose: "Functional appearance, density, AI providers, navigation and accessibility options.",
   },
 ];
 
@@ -226,7 +268,13 @@ export function parseRoute(hash: string): AppRoute {
   if (head === "overview" || head === "system") {
     return { kind: "legacy", route: head };
   }
-  if (head === "studio" || head === "observatory" || head === "archive" || head === "settings") {
+  if (
+    head === "studio" ||
+    head === "characters" ||
+    head === "observatory" ||
+    head === "archive" ||
+    head === "settings"
+  ) {
     const environment = head;
     const section =
       tail !== undefined && isSection(environment, tail) ? tail : defaultSection(environment);

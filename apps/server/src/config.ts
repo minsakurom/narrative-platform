@@ -75,6 +75,21 @@ const corsOriginsSchema = z
     return [...origins];
   });
 
+function isValidAiBaseUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.hostname.length > 0 &&
+    url.username === "" &&
+    url.password === ""
+  );
+}
+
 /**
  * Zod schema for the server process environment. Unknown variables are
  * stripped so unrelated host environment variables never reach application code.
@@ -89,6 +104,9 @@ export const serverEnvironmentSchema = z
     STORAGE_DRIVER: storageDriverSchema.default("sqlite"),
     SQLITE_PATH: z.string().trim().min(1).default("./data/narrative.db"),
     DATABASE_URL: z.string().trim().min(1).optional(),
+    NARRATIVE_AI_API_KEY: z.string().trim().min(1).optional(),
+    NARRATIVE_AI_BASE_URL: z.string().trim().min(1).optional(),
+    NARRATIVE_AI_MODEL: z.string().trim().min(1).max(200).optional(),
   })
   .superRefine((env, ctx) => {
     if (env.STORAGE_DRIVER === "postgresql") {
@@ -106,6 +124,34 @@ export const serverEnvironmentSchema = z
         });
       }
     }
+
+    const hasAiSetting =
+      env.NARRATIVE_AI_API_KEY !== undefined ||
+      env.NARRATIVE_AI_BASE_URL !== undefined ||
+      env.NARRATIVE_AI_MODEL !== undefined;
+    if (hasAiSetting) {
+      if (env.NARRATIVE_AI_API_KEY === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["NARRATIVE_AI_API_KEY"],
+          message: "NARRATIVE_AI_API_KEY is required when any NARRATIVE_AI_* variable is set.",
+        });
+      }
+      if (env.NARRATIVE_AI_MODEL === undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["NARRATIVE_AI_MODEL"],
+          message: "NARRATIVE_AI_MODEL is required when any NARRATIVE_AI_* variable is set.",
+        });
+      }
+    }
+    if (env.NARRATIVE_AI_BASE_URL !== undefined && !isValidAiBaseUrl(env.NARRATIVE_AI_BASE_URL)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["NARRATIVE_AI_BASE_URL"],
+        message: "NARRATIVE_AI_BASE_URL must be an http(s) URL without embedded credentials.",
+      });
+    }
   });
 
 export type ServerEnvironment = z.output<typeof serverEnvironmentSchema>;
@@ -114,6 +160,14 @@ export type StorageConfig =
   | { readonly driver: "sqlite"; readonly filename: string }
   | { readonly driver: "postgresql"; readonly connectionString: string };
 
+export interface AiConfig {
+  readonly apiKey: string;
+  readonly baseUrl: string;
+  readonly model: string;
+}
+
+export const DEFAULT_AI_BASE_URL = "https://api.openai.com/v1";
+
 export interface ServerConfig {
   readonly nodeEnv: RuntimeEnvironment;
   readonly host: string;
@@ -121,6 +175,8 @@ export interface ServerConfig {
   readonly logLevel: LogLevel;
   readonly corsOrigins: readonly string[];
   readonly storage?: StorageConfig;
+  /** Optional server-only AI provider configuration; never sent to clients. */
+  readonly ai?: AiConfig;
 }
 
 /**
@@ -136,6 +192,15 @@ export function loadServerConfig(
       ? { driver: "postgresql", connectionString: env.DATABASE_URL! }
       : { driver: "sqlite", filename: env.SQLITE_PATH };
 
+  const ai: AiConfig | undefined =
+    env.NARRATIVE_AI_API_KEY !== undefined && env.NARRATIVE_AI_MODEL !== undefined
+      ? {
+          apiKey: env.NARRATIVE_AI_API_KEY,
+          baseUrl: (env.NARRATIVE_AI_BASE_URL ?? DEFAULT_AI_BASE_URL).replace(/\/+$/, ""),
+          model: env.NARRATIVE_AI_MODEL,
+        }
+      : undefined;
+
   return {
     nodeEnv: env.NODE_ENV,
     host: env.HOST,
@@ -143,5 +208,6 @@ export function loadServerConfig(
     logLevel: env.LOG_LEVEL,
     corsOrigins: env.CORS_ORIGINS,
     storage,
+    ...(ai !== undefined ? { ai } : {}),
   };
 }

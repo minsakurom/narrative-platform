@@ -1,8 +1,19 @@
 import type {
+  AiProvider,
+  CreateAiProviderInput,
+  UpdateAiProviderInput,
+  CanonChange,
+  CanonProposal,
+  CanonProposalStatus,
   Character,
+  Conversation,
+  ConversationStatus,
+  CreateCanonProposalInput,
   CreateCharacterInput,
+  CreateConversationInput,
   CreateEventInput,
   CreateLocationInput,
+  CreateMessageInput,
   CreateRelationshipInput,
   CreateSessionInput,
   CreateStoryInput,
@@ -11,6 +22,7 @@ import type {
   EntityType,
   Event,
   Location,
+  Message,
   Relationship,
   Session,
   SessionStatus,
@@ -19,6 +31,7 @@ import type {
   TransitionSessionInput,
   Universe,
   UpdateCharacterInput,
+  UpdateConversationInput,
   UpdateLocationInput,
   UpdateRelationshipInput,
   UpdateSessionInput,
@@ -84,6 +97,29 @@ export interface EventListQuery extends PageQuery {
   readonly worldId?: string;
   readonly sessionId?: string;
   readonly eventType?: string;
+}
+
+export interface ConversationListQuery extends PageQuery {
+  readonly worldId?: string;
+  readonly characterId?: string;
+  readonly status?: ConversationStatus;
+  readonly includeArchived?: boolean;
+}
+
+export interface MessageListQuery extends PageQuery {
+  readonly conversationId: string;
+  readonly order?: "asc" | "desc";
+}
+
+export interface CanonProposalListQuery extends PageQuery {
+  readonly conversationId?: string;
+  readonly worldId?: string;
+  readonly status?: CanonProposalStatus;
+}
+
+export interface CanonProposalDecision {
+  readonly proposal: CanonProposal;
+  readonly appliedChanges: readonly CanonChange[];
 }
 
 export interface UniverseRepository {
@@ -152,6 +188,46 @@ export interface EventRepository {
   list(query: EventListQuery): Promise<Result<Paginated<Event>>>;
 }
 
+export interface ConversationRepository {
+  create(input: CreateConversationInput): Promise<Result<Conversation>>;
+  getById(id: string): Promise<Result<Conversation>>;
+  list(query: ConversationListQuery): Promise<Result<Paginated<Conversation>>>;
+  update(id: string, input: UpdateConversationInput): Promise<Result<Conversation>>;
+  archive(id: string): Promise<Result<Conversation>>;
+}
+
+/**
+ * Append-only roleplay conversation history. Committed messages are never
+ * rewritten; each append receives the next sequence number for its conversation.
+ */
+export interface MessageRepository {
+  append(input: CreateMessageInput): Promise<Result<Message>>;
+  getById(id: string): Promise<Result<Message>>;
+  list(query: MessageListQuery): Promise<Result<Paginated<Message>>>;
+}
+
+/**
+ * Canon proposals stay pending until explicitly confirmed or rejected. Confirm
+ * applies every proposed change and marks the proposal resolved atomically.
+ */
+export interface CanonProposalRepository {
+  create(input: CreateCanonProposalInput): Promise<Result<CanonProposal>>;
+  getById(id: string): Promise<Result<CanonProposal>>;
+  list(query: CanonProposalListQuery): Promise<Result<Paginated<CanonProposal>>>;
+  confirm(id: string, expectedVersion?: number): Promise<Result<CanonProposalDecision>>;
+  reject(id: string, expectedVersion?: number): Promise<Result<CanonProposal>>;
+}
+
+export interface AiProviderRepository {
+  create(input: CreateAiProviderInput): Promise<Result<AiProvider>>;
+  getById(id: string): Promise<Result<AiProvider>>;
+  list(): Promise<Result<readonly AiProvider[]>>;
+  update(id: string, input: UpdateAiProviderInput): Promise<Result<AiProvider>>;
+  delete(id: string): Promise<Result<AiProvider>>;
+  setActive(id: string): Promise<Result<AiProvider>>;
+  getActive(): Promise<Result<AiProvider | null>>;
+}
+
 export interface StorageRepositories {
   readonly universes: UniverseRepository;
   readonly worlds: WorldRepository;
@@ -161,6 +237,10 @@ export interface StorageRepositories {
   readonly stories: StoryRepository;
   readonly sessions: SessionRepository;
   readonly events: EventRepository;
+  readonly conversations: ConversationRepository;
+  readonly messages: MessageRepository;
+  readonly canonProposals: CanonProposalRepository;
+  readonly aiProviders: AiProviderRepository;
 }
 
 export interface AppliedMigration {

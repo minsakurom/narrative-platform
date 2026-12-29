@@ -12,6 +12,7 @@ import {
 } from "../navigation/routes";
 import { useApp } from "../state/app-context";
 import { ArchiveView } from "../views/ArchiveView";
+import { CharactersView } from "../views/CharactersView";
 import { HomeView } from "../views/HomeView";
 import { ObservatoryView } from "../views/ObservatoryView";
 import { OverviewView } from "../views/OverviewView";
@@ -283,6 +284,7 @@ function ShellRoute() {
 
   if (route.kind === "home") return <HomeView />;
   if (route.environment === "studio") return <StudioView section={route.section} />;
+  if (route.environment === "characters") return <CharactersView section={route.section} />;
   if (route.environment === "observatory") {
     return <ObservatoryView section={route.section} />;
   }

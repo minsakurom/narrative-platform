@@ -1,35 +1,53 @@
 import { StyleSheet, Text, View } from "react-native";
 import type { ConnectionState } from "../hooks/useBackendConnection";
-import { colors } from "../theme";
+import { PALETTE_THEMES, type PaletteTheme } from "../theme";
 
 interface ConnectionBadgeProps {
   readonly state: ConnectionState;
   readonly configured: boolean;
+  readonly theme?: PaletteTheme;
+  readonly t?: (key: string, vars?: Readonly<Record<string, string | number>>) => string;
 }
 
-export function ConnectionBadge({ state, configured }: ConnectionBadgeProps) {
-  const label = !configured
+const defaultT = (key: string): string => key;
+
+export function ConnectionBadge({
+  state,
+  configured,
+  theme = PALETTE_THEMES.obsidian,
+  t = defaultT,
+}: ConnectionBadgeProps) {
+  const rawLabel = !configured
     ? "Not configured"
     : state.status === "connected"
       ? "Connected"
       : state.status === "error"
         ? "Unavailable"
         : "Checking";
+  const label = t(rawLabel);
   const dotColor =
     !configured || state.status === "error"
-      ? colors.danger
+      ? theme.danger
       : state.status === "connected"
-        ? colors.ok
-        : colors.pending;
+        ? theme.ok
+        : theme.pending;
 
   return (
     <View
-      style={styles.badge}
-      accessibilityLabel={`Backend connection: ${label}`}
+      style={[
+        styles.badge,
+        {
+          borderColor: theme.border,
+          backgroundColor: theme.surfaceAlt,
+        },
+      ]}
+      accessibilityLabel={`${t("Backend connection")}: ${label}`}
       testID="connection-status"
     >
       <View style={[styles.dot, { backgroundColor: dotColor }]} />
-      <Text style={styles.text}>Backend: {label}</Text>
+      <Text style={[styles.text, { color: theme.text }]}>
+        {t("Backend:")} {label}
+      </Text>
     </View>
   );
 }
@@ -40,9 +58,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: 999,
-    backgroundColor: colors.surfaceAlt,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
@@ -52,7 +68,6 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   text: {
-    color: colors.text,
     fontSize: 12,
     fontWeight: "700",
   },
