@@ -1,0 +1,56 @@
+name: Auto Release
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish new version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next version
+        id: version
+        run: |
+          set -e
+          latest=$(git tag --list 'v*' --sort=-version:refname | head -n1)
+          base=$(node -p "require('./package.json').version")
+          if [ -z "$latest" ]; then
+            next="v$base"
+          else
+            v="${latest#v}"
+            IFS=. read -r major minor patch <<< "$v"
+            patch="${patch%%[!0-9]*}"
+            next="v$major.$minor.$((patch + 1))"
+          fi
+          while git rev-parse -q --verify "refs/tags/$next" >/dev/null; do
+            v="${next#v}"
+            IFS=. read -r major minor patch <<< "$v"
+            next="v$major.$minor.$((patch + 1))"
+          done
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+          echo "Next version: $next"
+
+      - name: Create tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -e
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes
