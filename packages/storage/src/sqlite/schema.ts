@@ -258,6 +258,52 @@ export const eventsTable = sqliteTable(
   ],
 );
 
+export const narrativeContinuitiesTable = sqliteTable(
+  "narrative_continuities",
+  {
+    id: text("id").primaryKey(),
+    worldId: text("world_id")
+      .notNull()
+      .references(() => worldsTable.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    type: text("type").notNull(),
+    status: text("status").notNull(),
+    parentContinuityId: text("parent_continuity_id"),
+    inheritanceMode: text("inheritance_mode").notNull(),
+    memoryPolicyJson: text("memory_policy_json").notNull(),
+    canonPolicyJson: text("canon_policy_json").notNull(),
+    metadataJson: text("metadata_json").notNull(),
+    createdAt: text("created_at").notNull(),
+    modifiedAt: text("modified_at").notNull(),
+    archivedAt: text("archived_at"),
+    version: integer("version").notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_narrative_continuities_world_id").on(table.worldId, table.id),
+    uniqueIndex("uq_narrative_continuities_world_main")
+      .on(table.worldId)
+      .where(sql`${table.type} = 'main'`),
+    check(
+      "chk_narrative_continuities_type",
+      sql`${table.type} IN ('main', 'alternate', 'experimental')`,
+    ),
+    check("chk_narrative_continuities_status", sql`${table.status} IN ('active', 'archived')`),
+    check(
+      "chk_narrative_continuities_inheritance_mode",
+      sql`${table.inheritanceMode} IN ('isolated', 'selected_snapshot')`,
+    ),
+    check("chk_narrative_continuities_version", sql`${table.version} >= 1`),
+    index("idx_narrative_continuities_world").on(
+      table.worldId,
+      table.type,
+      table.status,
+      table.createdAt,
+      table.id,
+    ),
+  ],
+);
+
 export const conversationsTable = sqliteTable(
   "conversations",
   {
@@ -265,6 +311,7 @@ export const conversationsTable = sqliteTable(
     worldId: text("world_id")
       .notNull()
       .references(() => worldsTable.id, { onDelete: "restrict" }),
+    continuityId: text("continuity_id").notNull(),
     characterId: text("character_id").notNull(),
     storyId: text("story_id"),
     title: text("title").notNull(),
@@ -288,6 +335,11 @@ export const conversationsTable = sqliteTable(
       foreignColumns: [storiesTable.worldId, storiesTable.id],
       name: "fk_conversations_story_same_world",
     }).onDelete("restrict"),
+    foreignKey({
+      columns: [table.worldId, table.continuityId],
+      foreignColumns: [narrativeContinuitiesTable.worldId, narrativeContinuitiesTable.id],
+      name: "fk_conversations_continuity_same_world",
+    }).onDelete("restrict"),
     check("chk_conversations_status", sql`${table.status} IN ('active', 'archived')`),
     check("chk_conversations_version", sql`${table.version} >= 1`),
     index("idx_conversations_world_character").on(
@@ -295,6 +347,12 @@ export const conversationsTable = sqliteTable(
       table.characterId,
       table.status,
       table.createdAt,
+      table.id,
+    ),
+    index("idx_conversations_continuity").on(
+      table.continuityId,
+      table.status,
+      table.modifiedAt,
       table.id,
     ),
   ],
@@ -329,6 +387,9 @@ export const canonProposalsTable = sqliteTable(
     worldId: text("world_id")
       .notNull()
       .references(() => worldsTable.id, { onDelete: "restrict" }),
+    originContinuityId: text("origin_continuity_id").notNull(),
+    scopeType: text("scope_type").notNull().default("world"),
+    continuityId: text("continuity_id"),
     messageId: text("message_id")
       .notNull()
       .references(() => messagesTable.id, { onDelete: "restrict" }),
@@ -357,6 +418,14 @@ export const canonProposalsTable = sqliteTable(
       table.id,
     ),
     index("idx_canon_proposals_world").on(table.worldId, table.status, table.createdAt, table.id),
+    index("idx_canon_proposals_scope").on(
+      table.worldId,
+      table.scopeType,
+      table.continuityId,
+      table.status,
+      table.createdAt,
+      table.id,
+    ),
   ],
 );
 
@@ -435,6 +504,7 @@ export const narrativeMemoriesTable = sqliteTable(
       .notNull()
       .references(() => conversationsTable.id, { onDelete: "cascade" }),
     worldId: text("world_id").notNull(),
+    continuityId: text("continuity_id").notNull(),
     characterId: text("character_id").notNull(),
     kind: text("kind").notNull(),
     content: text("content").notNull(),
@@ -442,6 +512,13 @@ export const narrativeMemoriesTable = sqliteTable(
     coveredFromSequence: integer("covered_from_sequence").notNull(),
     coveredToSequence: integer("covered_to_sequence").notNull(),
     messageCount: integer("message_count").notNull(),
+    scope: text("scope").notNull().default("individual"),
+    shared: integer("shared").notNull().default(0),
+    sharedAt: text("shared_at"),
+    sharingJustification: text("sharing_justification"),
+    experiencedByCharacterId: text("experienced_by_character_id").notNull(),
+    rememberedByCharacterId: text("remembered_by_character_id").notNull(),
+    metadataJson: text("metadata_json").notNull().default("{}"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
     version: integer("version").notNull(),
@@ -449,6 +526,8 @@ export const narrativeMemoriesTable = sqliteTable(
   (table) => [
     uniqueIndex("uq_narrative_memories_conversation_kind").on(table.conversationId, table.kind),
     check("chk_narrative_memories_kind", sql`${table.kind} IN ('conversation_summary')`),
+    check("chk_narrative_memories_scope", sql`${table.scope} IN ('individual', 'collective')`),
+    check("chk_narrative_memories_shared", sql`${table.shared} IN (0, 1)`),
     check(
       "chk_narrative_memories_range",
       sql`${table.coveredFromSequence} >= 1 AND ${table.coveredToSequence} >= ${table.coveredFromSequence} AND ${table.messageCount} >= 1`,
@@ -459,6 +538,69 @@ export const narrativeMemoriesTable = sqliteTable(
       table.characterId,
       table.kind,
       table.updatedAt,
+    ),
+    index("idx_narrative_memories_continuity_scope").on(
+      table.continuityId,
+      table.characterId,
+      table.scope,
+      table.kind,
+      table.updatedAt,
+    ),
+    index("idx_narrative_memories_collective_shared")
+      .on(table.continuityId, table.scope, table.shared, table.updatedAt)
+      .where(sql`${table.scope} = 'collective' AND ${table.shared} = 1`),
+  ],
+);
+
+export const memoryInheritancesTable = sqliteTable(
+  "memory_inheritances",
+  {
+    id: text("id").primaryKey(),
+    sourceContinuityId: text("source_continuity_id")
+      .notNull()
+      .references(() => narrativeContinuitiesTable.id, { onDelete: "restrict" }),
+    targetContinuityId: text("target_continuity_id")
+      .notNull()
+      .references(() => narrativeContinuitiesTable.id, { onDelete: "restrict" }),
+    sourceMemoryId: text("source_memory_id"),
+    sourceCanonRecordId: text("source_canon_record_id"),
+    sourceType: text("source_type").notNull(),
+    inheritedSnapshotJson: text("inherited_snapshot_json").notNull(),
+    selectedBy: text("selected_by").notNull(),
+    selectedAt: text("selected_at").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    check(
+      "chk_memory_inheritances_source_type",
+      sql`${table.sourceType} IN ('individual_memory', 'collective_memory', 'canon_event')`,
+    ),
+    check(
+      "chk_memory_inheritances_source_reference",
+      sql`(${table.sourceType} = 'canon_event' AND ${table.sourceCanonRecordId} IS NOT NULL AND ${table.sourceMemoryId} IS NULL) OR (${table.sourceType} <> 'canon_event' AND ${table.sourceMemoryId} IS NOT NULL AND ${table.sourceCanonRecordId} IS NULL)`,
+    ),
+    uniqueIndex("uq_memory_inheritances_memory")
+      .on(
+        table.targetContinuityId,
+        table.sourceContinuityId,
+        table.sourceType,
+        table.sourceMemoryId,
+      )
+      .where(sql`${table.sourceMemoryId} IS NOT NULL`),
+    uniqueIndex("uq_memory_inheritances_canon")
+      .on(
+        table.targetContinuityId,
+        table.sourceContinuityId,
+        table.sourceType,
+        table.sourceCanonRecordId,
+      )
+      .where(sql`${table.sourceCanonRecordId} IS NOT NULL`),
+    index("idx_memory_inheritances_target").on(table.targetContinuityId, table.createdAt, table.id),
+    index("idx_memory_inheritances_source").on(
+      table.sourceContinuityId,
+      table.sourceType,
+      table.createdAt,
+      table.id,
     ),
   ],
 );
@@ -479,4 +621,6 @@ export const sqliteSchema = {
   aiProviders: aiProvidersTable,
   aiGenerations: aiGenerationsTable,
   narrativeMemories: narrativeMemoriesTable,
+  narrativeContinuities: narrativeContinuitiesTable,
+  memoryInheritances: memoryInheritancesTable,
 };

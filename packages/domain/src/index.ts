@@ -13,6 +13,7 @@ export * from "./story.js";
 export * from "./session.js";
 export * from "./event.js";
 export * from "./conversation.js";
+export * from "./continuity.js";
 export * from "./ai-provider.js";
 export * from "./references.js";
 export * from "./generation.js";

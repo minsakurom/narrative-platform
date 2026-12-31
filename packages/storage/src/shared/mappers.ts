@@ -5,8 +5,16 @@ import {
   type AiProvider,
   type AiProviderCapabilities,
   type AiProviderType as AiProviderTypeAlias,
+  type CanonScope,
+  type ContinuityStatus,
+  type ContinuityType,
   type GenerationStatus,
+  type InheritanceMode,
+  type InheritanceSourceType,
+  type MemoryInheritance,
   type MemoryKind,
+  type MemoryScope,
+  type NarrativeContinuity,
   type NarrativeMemory,
   type CanonChange,
   type CanonProposal,
@@ -264,6 +272,7 @@ export function mapSessionRow(row: SessionRow): Session {
 export interface ConversationRow {
   readonly id: string;
   readonly worldId: string;
+  readonly continuityId: string;
   readonly characterId: string;
   readonly storyId: string | null;
   readonly title: string;
@@ -291,6 +300,9 @@ export interface CanonProposalRow {
   readonly id: string;
   readonly conversationId: string;
   readonly worldId: string;
+  readonly originContinuityId: string;
+  readonly scopeType?: string;
+  readonly continuityId?: string | null;
   readonly messageId: string;
   readonly summary: string;
   readonly changesJson: string | readonly CanonChange[];
@@ -304,6 +316,7 @@ export function mapConversationRow(row: ConversationRow): Conversation {
   return {
     id: row.id,
     worldId: row.worldId,
+    continuityId: row.continuityId,
     characterId: row.characterId,
     storyId: row.storyId,
     title: row.title,
@@ -331,10 +344,18 @@ export function mapMessageRow(row: MessageRow): Message {
 }
 
 export function mapCanonProposalRow(row: CanonProposalRow): CanonProposal {
+  const scopeType = row.scopeType === "continuity" ? "continuity" : "world";
+  const scope: CanonScope = {
+    type: scopeType,
+    worldId: row.worldId,
+    continuityId: scopeType === "continuity" ? (row.continuityId ?? null) : null,
+  };
   return {
     id: row.id,
     conversationId: row.conversationId,
     worldId: row.worldId,
+    originContinuityId: row.originContinuityId,
+    scope,
     messageId: row.messageId,
     summary: row.summary,
     changes: parseJsonField<readonly CanonChange[]>(row.changesJson),
@@ -453,6 +474,7 @@ export interface NarrativeMemoryRow {
   readonly id: string;
   readonly conversationId: string;
   readonly worldId: string;
+  readonly continuityId?: string;
   readonly characterId: string;
   readonly kind: string;
   readonly content: string;
@@ -460,6 +482,13 @@ export interface NarrativeMemoryRow {
   readonly coveredFromSequence: number;
   readonly coveredToSequence: number;
   readonly messageCount: number;
+  readonly scope?: string;
+  readonly shared?: boolean | number;
+  readonly sharedAt?: string | null;
+  readonly sharingJustification?: string | null;
+  readonly experiencedByCharacterId?: string;
+  readonly rememberedByCharacterId?: string;
+  readonly metadataJson?: string | JsonObject;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly version: number;
@@ -470,10 +499,13 @@ export function mapNarrativeMemoryRow(row: NarrativeMemoryRow): NarrativeMemory 
     typeof row.keywordsJson === "string"
       ? parseJsonField<readonly string[]>(row.keywordsJson)
       : row.keywordsJson;
+  const scope: MemoryScope = row.scope === "collective" ? "collective" : "individual";
+  const shared = Boolean(row.shared);
   return {
     id: row.id,
     conversationId: row.conversationId,
     worldId: row.worldId,
+    continuityId: row.continuityId ?? row.worldId,
     characterId: row.characterId,
     kind: row.kind as MemoryKind,
     content: row.content,
@@ -483,9 +515,91 @@ export function mapNarrativeMemoryRow(row: NarrativeMemoryRow): NarrativeMemory 
     coveredFromSequence: row.coveredFromSequence,
     coveredToSequence: row.coveredToSequence,
     messageCount: row.messageCount,
+    scope,
+    shared,
+    sharedAt: row.sharedAt ?? null,
+    sharingJustification: row.sharingJustification ?? null,
+    experiencedByCharacterId: row.experiencedByCharacterId ?? row.characterId,
+    rememberedByCharacterId: row.rememberedByCharacterId ?? row.characterId,
+    metadata: row.metadataJson === undefined ? {} : parseJsonField<JsonObject>(row.metadataJson),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     version: row.version,
+  };
+}
+
+export interface ContinuityRow {
+  readonly id: string;
+  readonly worldId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly type: string;
+  readonly status: string;
+  readonly parentContinuityId: string | null;
+  readonly inheritanceMode: string;
+  readonly memoryPolicyJson: string | JsonObject;
+  readonly canonPolicyJson: string | JsonObject;
+  readonly metadataJson: string | JsonObject;
+  readonly createdAt: string;
+  readonly modifiedAt: string;
+  readonly archivedAt: string | null;
+  readonly version: number;
+}
+
+export function mapContinuityRow(row: ContinuityRow): NarrativeContinuity {
+  const memoryPolicyRaw = parseJsonField<Record<string, unknown>>(row.memoryPolicyJson);
+  const canonPolicyRaw = parseJsonField<Record<string, unknown>>(row.canonPolicyJson);
+  return {
+    id: row.id,
+    worldId: row.worldId,
+    name: row.name,
+    description: row.description,
+    type: row.type as ContinuityType,
+    status: row.status as ContinuityStatus,
+    parentContinuityId: row.parentContinuityId,
+    inheritanceMode: row.inheritanceMode as InheritanceMode,
+    memoryPolicy: {
+      individualMemory: memoryPolicyRaw.individualMemory !== false,
+      collectiveMemory: memoryPolicyRaw.collectiveMemory === true,
+      crossConversationRetrieval: memoryPolicyRaw.crossConversationRetrieval !== false,
+    },
+    canonPolicy: {
+      inheritWorldCanon: canonPolicyRaw.inheritWorldCanon !== false,
+      allowContinuityCanon: canonPolicyRaw.allowContinuityCanon !== false,
+    },
+    metadata: parseJsonField<JsonObject>(row.metadataJson),
+    createdAt: row.createdAt,
+    modifiedAt: row.modifiedAt,
+    archivedAt: row.archivedAt,
+    version: row.version,
+  };
+}
+
+export interface MemoryInheritanceRow {
+  readonly id: string;
+  readonly sourceContinuityId: string;
+  readonly targetContinuityId: string;
+  readonly sourceMemoryId: string | null;
+  readonly sourceCanonRecordId: string | null;
+  readonly sourceType: string;
+  readonly inheritedSnapshotJson: string | JsonObject;
+  readonly selectedBy: string;
+  readonly selectedAt: string;
+  readonly createdAt: string;
+}
+
+export function mapMemoryInheritanceRow(row: MemoryInheritanceRow): MemoryInheritance {
+  return {
+    id: row.id,
+    sourceContinuityId: row.sourceContinuityId,
+    targetContinuityId: row.targetContinuityId,
+    sourceMemoryId: row.sourceMemoryId,
+    sourceCanonRecordId: row.sourceCanonRecordId,
+    sourceType: row.sourceType as InheritanceSourceType,
+    inheritedSnapshot: parseJsonField<JsonObject>(row.inheritedSnapshotJson),
+    selectedBy: row.selectedBy,
+    selectedAt: row.selectedAt,
+    createdAt: row.createdAt,
   };
 }
 

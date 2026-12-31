@@ -1,5 +1,6 @@
 import {
   archiveCharacter,
+  archiveContinuity,
   archiveConversation,
   archiveLocation,
   archiveRelationship,
@@ -7,8 +8,14 @@ import {
   archiveUniverse,
   archiveWorld,
   assertCharacterLocationInWorld,
+  assertContinuityActive,
   createAiGeneration,
+  createContinuity,
+  createMemoryInheritance,
   createNarrativeMemory,
+  inheritanceDedupeKey,
+  restoreContinuity,
+  updateContinuity,
   finalizeAiGeneration,
   recordAiProviderModels,
   recordAiProviderProbe,
@@ -52,6 +59,9 @@ import {
   type CanonChange,
   type Clock,
   type EntityType,
+  type MemoryInheritance,
+  type NarrativeContinuity,
+  type NarrativeMemory,
   type ResolvedRelationshipEndpoint,
   type World,
 } from "@narrative/domain";
@@ -62,7 +72,9 @@ import {
   type AiProviderRepository,
   type CanonProposalRepository,
   type CharacterRepository,
+  type ContinuityRepository,
   type ConversationRepository,
+  type MemoryInheritanceRepository,
   type EventRepository,
   type LocationRepository,
   type AiGenerationRepository,
@@ -83,9 +95,11 @@ import {
   mapAiProviderRow,
   mapCanonProposalRow,
   mapCharacterRow,
+  mapContinuityRow,
   mapConversationRow,
   mapEventRow,
   mapLocationRow,
+  mapMemoryInheritanceRow,
   mapMessageRow,
   mapNarrativeMemoryRow,
   mapRelationshipRow,
@@ -103,7 +117,9 @@ import {
   conversationsTable,
   eventsTable,
   locationsTable,
+  memoryInheritancesTable,
   messagesTable,
+  narrativeContinuitiesTable,
   narrativeMemoriesTable,
   relationshipsTable,
   sessionsTable,
@@ -168,6 +184,67 @@ export function createSqliteRepositories(
     const world = mapWorldRow(row);
     assertWorldIsActive(world);
     return world;
+  }
+
+  function insertContinuityRow(entity: NarrativeContinuity): void {
+    db.insert(narrativeContinuitiesTable)
+      .values({
+        id: entity.id,
+        worldId: entity.worldId,
+        name: entity.name,
+        description: entity.description,
+        type: entity.type,
+        status: entity.status,
+        parentContinuityId: entity.parentContinuityId,
+        inheritanceMode: entity.inheritanceMode,
+        memoryPolicyJson: JSON.stringify(entity.memoryPolicy),
+        canonPolicyJson: JSON.stringify(entity.canonPolicy),
+        metadataJson: JSON.stringify(entity.metadata),
+        createdAt: entity.createdAt,
+        modifiedAt: entity.modifiedAt,
+        archivedAt: entity.archivedAt,
+        version: entity.version,
+      })
+      .run();
+  }
+
+  function requireContinuityRow(id: string): NarrativeContinuity {
+    const row = db
+      .select()
+      .from(narrativeContinuitiesTable)
+      .where(eq(narrativeContinuitiesTable.id, id))
+      .get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Narrative continuity ${id} was not found`, { id });
+    }
+    return mapContinuityRow(row);
+  }
+
+  function findMainContinuityRow(worldId: string): NarrativeContinuity | null {
+    const row = db
+      .select()
+      .from(narrativeContinuitiesTable)
+      .where(
+        and(
+          eq(narrativeContinuitiesTable.worldId, worldId),
+          eq(narrativeContinuitiesTable.type, "main"),
+        ),
+      )
+      .get();
+    return row === undefined ? null : mapContinuityRow(row);
+  }
+
+  function requireActiveContinuityRow(worldId: string, continuityId: string): NarrativeContinuity {
+    const continuity = requireContinuityRow(continuityId);
+    if (continuity.worldId !== worldId) {
+      throw domainError("INVALID_REFERENCE", "Continuity must belong to the same world", {
+        continuityId,
+        worldId,
+        continuityWorldId: continuity.worldId,
+      });
+    }
+    assertContinuityActive(continuity, "accept changes");
+    return continuity;
   }
 
   function requireCharacterRow(id: string) {
@@ -488,6 +565,16 @@ export function createSqliteRepositories(
               version: entity.version,
             })
             .run();
+          const mainContinuity = createContinuity(
+            {
+              worldId: entity.id,
+              name: "Main",
+              description: `Main continuity for world ${entity.name}.`,
+              type: "main",
+            },
+            clock,
+          );
+          insertContinuityRow(mainContinuity);
           return entity;
         }),
       ),
@@ -1468,8 +1555,22 @@ export function createSqliteRepositories(
     create: (input) =>
       capture("Conversation", () =>
         runTx(() => {
-          const entity = createConversation(input, clock);
-          requireActiveWorld(entity.worldId);
+          requireActiveWorld(input.worldId);
+          let continuity: NarrativeContinuity;
+          if (input.continuityId !== undefined) {
+            continuity = requireActiveContinuityRow(input.worldId, input.continuityId);
+          } else {
+            const main = findMainContinuityRow(input.worldId);
+            if (main === null) {
+              throw domainError(
+                "INVALID_REFERENCE",
+                `World ${input.worldId} does not have a main continuity`,
+                { worldId: input.worldId },
+              );
+            }
+            continuity = main;
+          }
+          const entity = createConversation({ ...input, continuityId: continuity.id }, clock);
           assertCharacterInWorld(entity.worldId, entity.characterId);
           if (entity.storyId !== null) {
             assertStoryInWorld(entity.worldId, entity.storyId);
@@ -1478,6 +1579,7 @@ export function createSqliteRepositories(
             .values({
               id: entity.id,
               worldId: entity.worldId,
+              continuityId: entity.continuityId,
               characterId: entity.characterId,
               storyId: entity.storyId,
               title: entity.title,
@@ -1506,6 +1608,9 @@ export function createSqliteRepositories(
           const filters: SQL[] = [];
           if (query.worldId !== undefined) {
             filters.push(eq(conversationsTable.worldId, query.worldId));
+          }
+          if (query.continuityId !== undefined) {
+            filters.push(eq(conversationsTable.continuityId, query.continuityId));
           }
           if (query.characterId !== undefined) {
             filters.push(eq(conversationsTable.characterId, query.characterId));
@@ -1648,6 +1753,7 @@ export function createSqliteRepositories(
         runTx(() => {
           const conversation = requireConversationRow(input.conversationId);
           assertConversationActive(conversation);
+          requireActiveContinuityRow(conversation.worldId, conversation.continuityId);
           const maxRow = db
             .select({ max: sql<number>`coalesce(max(${messagesTable.sequence}), 0)` })
             .from(messagesTable)
@@ -1736,17 +1842,50 @@ export function createSqliteRepositories(
     create: (input) =>
       capture("CanonProposal", () =>
         runTx(() => {
-          const entity = createCanonProposal(input, clock);
-          const conversation = requireConversationRow(entity.conversationId);
+          const conversation = requireConversationRow(input.conversationId);
           assertConversationActive(conversation);
-          if (entity.worldId !== conversation.worldId) {
+          if (input.worldId !== conversation.worldId) {
             throw domainError(
               "INVALID_REFERENCE",
               "Canon proposal world must match its conversation world",
-              { worldId: entity.worldId, conversationWorldId: conversation.worldId },
+              { worldId: input.worldId, conversationWorldId: conversation.worldId },
             );
           }
-          requireActiveWorld(entity.worldId);
+          requireActiveWorld(conversation.worldId);
+          const continuity = requireActiveContinuityRow(
+            conversation.worldId,
+            conversation.continuityId,
+          );
+          const entity = createCanonProposal(
+            {
+              ...input,
+              worldId: conversation.worldId,
+              originContinuityId: input.originContinuityId ?? conversation.continuityId,
+              scope:
+                input.scope ??
+                (continuity.type === "main"
+                  ? undefined
+                  : {
+                      type: "continuity",
+                      worldId: conversation.worldId,
+                      continuityId: continuity.id,
+                    }),
+            },
+            clock,
+          );
+          if (entity.originContinuityId !== conversation.continuityId) {
+            throw domainError(
+              "INVALID_REFERENCE",
+              "Canon proposal origin continuity must match its conversation continuity",
+              {
+                originContinuityId: entity.originContinuityId,
+                conversationContinuityId: conversation.continuityId,
+              },
+            );
+          }
+          if (entity.scope.type === "continuity") {
+            requireActiveContinuityRow(conversation.worldId, entity.scope.continuityId as string);
+          }
           const message = requireMessageRow(entity.messageId);
           if (message.conversationId !== entity.conversationId) {
             throw domainError(
@@ -1761,6 +1900,9 @@ export function createSqliteRepositories(
               id: entity.id,
               conversationId: entity.conversationId,
               worldId: entity.worldId,
+              originContinuityId: entity.originContinuityId,
+              scopeType: entity.scope.type,
+              continuityId: entity.scope.continuityId,
               messageId: entity.messageId,
               summary: entity.summary,
               changesJson: JSON.stringify(entity.changes),
@@ -1789,6 +1931,15 @@ export function createSqliteRepositories(
           }
           if (query.worldId !== undefined) {
             filters.push(eq(canonProposalsTable.worldId, query.worldId));
+          }
+          if (query.originContinuityId !== undefined) {
+            filters.push(eq(canonProposalsTable.originContinuityId, query.originContinuityId));
+          }
+          if (query.continuityId !== undefined) {
+            filters.push(eq(canonProposalsTable.continuityId, query.continuityId));
+          }
+          if (query.scopeType !== undefined) {
+            filters.push(eq(canonProposalsTable.scopeType, query.scopeType));
           }
           if (query.status !== undefined) {
             filters.push(eq(canonProposalsTable.status, query.status));
@@ -1824,6 +1975,32 @@ export function createSqliteRepositories(
           const resolved = resolveCanonProposal(current, "confirmed", clock, expectedVersion);
           let world = requireActiveWorld(current.worldId);
           let canonBumped = false;
+
+          if (current.scope.type === "continuity") {
+            assertContinuityActive(
+              requireContinuityRow(current.scope.continuityId as string),
+              "receive confirmed canon",
+            );
+            const changed = db
+              .update(canonProposalsTable)
+              .set({
+                status: resolved.status,
+                resolvedAt: resolved.resolvedAt,
+                version: resolved.version,
+              })
+              .where(
+                and(
+                  eq(canonProposalsTable.id, id),
+                  eq(canonProposalsTable.version, current.version),
+                ),
+              )
+              .returning({ id: canonProposalsTable.id })
+              .all();
+            if (changed.length === 0) {
+              throw domainError("CONFLICT", `Canon proposal ${id} was modified concurrently`);
+            }
+            return { proposal: resolved, appliedChanges: [] };
+          }
 
           for (const change of current.changes) {
             if (change.kind === "update_world_description") {
@@ -2325,44 +2502,67 @@ export function createSqliteRepositories(
     return mapNarrativeMemoryRow(row);
   }
 
-  function assertMemoryScope(input: {
-    conversationId: string;
-    worldId: string;
-    characterId: string;
-  }): void {
-    const conversation = requireConversationRow(input.conversationId);
-    if (conversation.worldId !== input.worldId || conversation.characterId !== input.characterId) {
+  function assertMemoryScope(
+    input: {
+      conversationId: string;
+      worldId: string;
+      continuityId: string;
+      characterId: string;
+    },
+    conversation = requireConversationRow(input.conversationId),
+  ): void {
+    if (
+      conversation.worldId !== input.worldId ||
+      conversation.continuityId !== input.continuityId ||
+      conversation.characterId !== input.characterId
+    ) {
       throw domainError(
         "INVALID_REFERENCE",
-        "Narrative memory scope must match its conversation world and character",
+        "Narrative memory scope must match its conversation world, continuity and character",
         { conversationId: input.conversationId },
       );
     }
+  }
+
+  function insertMemoryRow(entity: NarrativeMemory): void {
+    db.insert(narrativeMemoriesTable)
+      .values({
+        id: entity.id,
+        conversationId: entity.conversationId,
+        worldId: entity.worldId,
+        continuityId: entity.continuityId,
+        characterId: entity.characterId,
+        kind: entity.kind,
+        content: entity.content,
+        keywordsJson: JSON.stringify(entity.keywords),
+        coveredFromSequence: entity.coveredFromSequence,
+        coveredToSequence: entity.coveredToSequence,
+        messageCount: entity.messageCount,
+        scope: entity.scope,
+        shared: entity.shared ? 1 : 0,
+        sharedAt: entity.sharedAt,
+        sharingJustification: entity.sharingJustification,
+        experiencedByCharacterId: entity.experiencedByCharacterId,
+        rememberedByCharacterId: entity.rememberedByCharacterId,
+        metadataJson: JSON.stringify(entity.metadata),
+        createdAt: entity.createdAt,
+        updatedAt: entity.updatedAt,
+        version: entity.version,
+      })
+      .run();
   }
 
   const memories: NarrativeMemoryRepository = {
     create: (input) =>
       capture("Memory", () =>
         runTx(() => {
-          const entity = createNarrativeMemory(input, clock);
-          assertMemoryScope(entity);
-          db.insert(narrativeMemoriesTable)
-            .values({
-              id: entity.id,
-              conversationId: entity.conversationId,
-              worldId: entity.worldId,
-              characterId: entity.characterId,
-              kind: entity.kind,
-              content: entity.content,
-              keywordsJson: JSON.stringify(entity.keywords),
-              coveredFromSequence: entity.coveredFromSequence,
-              coveredToSequence: entity.coveredToSequence,
-              messageCount: entity.messageCount,
-              createdAt: entity.createdAt,
-              updatedAt: entity.updatedAt,
-              version: entity.version,
-            })
-            .run();
+          const conversation = requireConversationRow(input.conversationId);
+          const entity = createNarrativeMemory(
+            { ...input, continuityId: input.continuityId ?? conversation.continuityId },
+            clock,
+          );
+          assertMemoryScope(entity, conversation);
+          insertMemoryRow(entity);
           return entity;
         }),
       ),
@@ -2378,6 +2578,9 @@ export function createSqliteRepositories(
           if (query.worldId !== undefined) {
             filters.push(eq(narrativeMemoriesTable.worldId, query.worldId));
           }
+          if (query.continuityId !== undefined) {
+            filters.push(eq(narrativeMemoriesTable.continuityId, query.continuityId));
+          }
           if (query.characterId !== undefined) {
             filters.push(eq(narrativeMemoriesTable.characterId, query.characterId));
           }
@@ -2386,6 +2589,12 @@ export function createSqliteRepositories(
           }
           if (query.kind !== undefined) {
             filters.push(eq(narrativeMemoriesTable.kind, query.kind));
+          }
+          if (query.scope !== undefined) {
+            filters.push(eq(narrativeMemoriesTable.scope, query.scope));
+          }
+          if (query.shared !== undefined) {
+            filters.push(eq(narrativeMemoriesTable.shared, query.shared ? 1 : 0));
           }
           const where = combineFilters(filters);
           const countRow = db
@@ -2439,6 +2648,13 @@ export function createSqliteRepositories(
               coveredFromSequence: updated.coveredFromSequence,
               coveredToSequence: updated.coveredToSequence,
               messageCount: updated.messageCount,
+              scope: updated.scope,
+              shared: updated.shared ? 1 : 0,
+              sharedAt: updated.sharedAt,
+              sharingJustification: updated.sharingJustification,
+              experiencedByCharacterId: updated.experiencedByCharacterId,
+              rememberedByCharacterId: updated.rememberedByCharacterId,
+              metadataJson: JSON.stringify(updated.metadata),
               updatedAt: updated.updatedAt,
               version: updated.version,
             })
@@ -2511,28 +2727,333 @@ export function createSqliteRepositories(
             }
             return updated;
           }
-          const entity = createNarrativeMemory(input, clock);
-          assertMemoryScope(entity);
-          db.insert(narrativeMemoriesTable)
+          const conversation = requireConversationRow(input.conversationId);
+          const entity = createNarrativeMemory(
+            { ...input, continuityId: input.continuityId ?? conversation.continuityId },
+            clock,
+          );
+          assertMemoryScope(entity, conversation);
+          insertMemoryRow(entity);
+          return entity;
+        }),
+      ),
+  };
+
+  const continuities: ContinuityRepository = {
+    create: (input) =>
+      capture("Continuity", () =>
+        runTx(() => {
+          const entity = createContinuity(input, clock);
+          requireActiveWorld(entity.worldId);
+          if (entity.type === "main" && findMainContinuityRow(entity.worldId) !== null) {
+            throw domainError("CONFLICT", `World ${entity.worldId} already has a main continuity`, {
+              worldId: entity.worldId,
+            });
+          }
+          if (entity.parentContinuityId !== null) {
+            const parent = requireContinuityRow(entity.parentContinuityId);
+            if (parent.worldId !== entity.worldId) {
+              throw domainError(
+                "INVALID_REFERENCE",
+                "Parent continuity must belong to the same world",
+                { parentContinuityId: parent.id, worldId: entity.worldId },
+              );
+            }
+            assertContinuityActive(parent, "receive forks");
+          }
+          insertContinuityRow(entity);
+          return entity;
+        }),
+      ),
+
+    getById: (id) => capture("Continuity", () => requireContinuityRow(id)),
+
+    getMainByWorld: (worldId) => capture("Continuity", () => findMainContinuityRow(worldId)),
+
+    list: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) return page;
+      return capture("Continuity", () =>
+        runTx(() => {
+          const filters: SQL[] = [];
+          if (query.worldId !== undefined) {
+            filters.push(eq(narrativeContinuitiesTable.worldId, query.worldId));
+          }
+          if (query.type !== undefined) {
+            filters.push(eq(narrativeContinuitiesTable.type, query.type));
+          }
+          if (query.status !== undefined) {
+            filters.push(eq(narrativeContinuitiesTable.status, query.status));
+          }
+          if (query.includeArchived !== true) {
+            filters.push(isNull(narrativeContinuitiesTable.archivedAt));
+          }
+          const where = combineFilters(filters);
+          const countRow = db
+            .select({ count: sql<number>`count(*)` })
+            .from(narrativeContinuitiesTable)
+            .where(where)
+            .get();
+          const rows = db
+            .select()
+            .from(narrativeContinuitiesTable)
+            .where(where)
+            .orderBy(asc(narrativeContinuitiesTable.createdAt), asc(narrativeContinuitiesTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset)
+            .all();
+          return paginateResult(
+            rows.map(mapContinuityRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
+
+    update: (id, input) =>
+      capture("Continuity", () =>
+        runTx(() => {
+          const current = requireContinuityRow(id);
+          const updated = updateContinuity(current, input, clock);
+          if (current.type === "main" && updated.status === "archived") {
+            throw domainError("INVALID_TRANSITION", "The main continuity cannot be archived", {
+              continuityId: id,
+            });
+          }
+          const changed = db
+            .update(narrativeContinuitiesTable)
+            .set({
+              name: updated.name,
+              description: updated.description,
+              status: updated.status,
+              inheritanceMode: updated.inheritanceMode,
+              memoryPolicyJson: JSON.stringify(updated.memoryPolicy),
+              canonPolicyJson: JSON.stringify(updated.canonPolicy),
+              metadataJson: JSON.stringify(updated.metadata),
+              modifiedAt: updated.modifiedAt,
+              archivedAt: updated.archivedAt,
+              version: updated.version,
+            })
+            .where(
+              and(
+                eq(narrativeContinuitiesTable.id, id),
+                eq(narrativeContinuitiesTable.version, current.version),
+              ),
+            )
+            .returning({ id: narrativeContinuitiesTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Narrative continuity ${id} was modified concurrently`);
+          }
+          return updated;
+        }),
+      ),
+
+    archive: (id) =>
+      capture("Continuity", () =>
+        runTx(() => {
+          const current = requireContinuityRow(id);
+          if (current.type === "main") {
+            throw domainError("INVALID_TRANSITION", "The main continuity cannot be archived", {
+              continuityId: id,
+            });
+          }
+          const archived = archiveContinuity(current, clock);
+          if (archived === current) return current;
+          const changed = db
+            .update(narrativeContinuitiesTable)
+            .set({
+              status: archived.status,
+              archivedAt: archived.archivedAt,
+              modifiedAt: archived.modifiedAt,
+              version: archived.version,
+            })
+            .where(
+              and(
+                eq(narrativeContinuitiesTable.id, id),
+                eq(narrativeContinuitiesTable.version, current.version),
+              ),
+            )
+            .returning({ id: narrativeContinuitiesTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Narrative continuity ${id} was modified concurrently`);
+          }
+          return archived;
+        }),
+      ),
+
+    restore: (id) =>
+      capture("Continuity", () =>
+        runTx(() => {
+          const current = requireContinuityRow(id);
+          const restored = restoreContinuity(current, clock);
+          if (restored === current) return current;
+          const changed = db
+            .update(narrativeContinuitiesTable)
+            .set({
+              status: restored.status,
+              archivedAt: restored.archivedAt,
+              modifiedAt: restored.modifiedAt,
+              version: restored.version,
+            })
+            .where(
+              and(
+                eq(narrativeContinuitiesTable.id, id),
+                eq(narrativeContinuitiesTable.version, current.version),
+              ),
+            )
+            .returning({ id: narrativeContinuitiesTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError("CONFLICT", `Narrative continuity ${id} was modified concurrently`);
+          }
+          return restored;
+        }),
+      ),
+  };
+
+  function requireMemoryInheritanceRow(id: string): MemoryInheritance {
+    const row = db
+      .select()
+      .from(memoryInheritancesTable)
+      .where(eq(memoryInheritancesTable.id, id))
+      .get();
+    if (row === undefined) {
+      throw domainError("NOT_FOUND", `Memory inheritance ${id} was not found`, { id });
+    }
+    return mapMemoryInheritanceRow(row);
+  }
+
+  const memoryInheritances: MemoryInheritanceRepository = {
+    create: (input) =>
+      capture("MemoryInheritance", () =>
+        runTx(() => {
+          const entity = createMemoryInheritance(input, clock);
+          const source = requireContinuityRow(entity.sourceContinuityId);
+          const target = requireContinuityRow(entity.targetContinuityId);
+          if (source.worldId !== target.worldId) {
+            throw domainError(
+              "INVALID_REFERENCE",
+              "Inheritance source and target must belong to the same world",
+              { sourceContinuityId: source.id, targetContinuityId: target.id },
+            );
+          }
+          if (source.id === target.id) {
+            throw domainError("VALIDATION_ERROR", "A continuity cannot inherit from itself", {
+              continuityId: source.id,
+            });
+          }
+          if (entity.sourceType === "canon_event") {
+            const proposal = requireCanonProposalRow(entity.sourceCanonRecordId as string);
+            if (
+              proposal.worldId !== source.worldId ||
+              proposal.status !== "confirmed" ||
+              proposal.resolvedAt === null
+            ) {
+              throw domainError(
+                "INVALID_REFERENCE",
+                "Inherited canon events must be confirmed canon records in the source world",
+                { sourceCanonRecordId: proposal.id },
+              );
+            }
+          } else {
+            const memory = requireMemoryRow(entity.sourceMemoryId as string);
+            const expectedScope =
+              entity.sourceType === "collective_memory" ? "collective" : "individual";
+            if (
+              memory.worldId !== source.worldId ||
+              memory.continuityId !== source.id ||
+              memory.scope !== expectedScope ||
+              (expectedScope === "collective" && !memory.shared)
+            ) {
+              throw domainError(
+                "INVALID_REFERENCE",
+                "Inherited memories must belong to the source continuity with a compatible scope",
+                { sourceMemoryId: memory.id, sourceContinuityId: source.id },
+              );
+            }
+          }
+          const existingRow = db
+            .select()
+            .from(memoryInheritancesTable)
+            .where(
+              and(
+                eq(memoryInheritancesTable.targetContinuityId, entity.targetContinuityId),
+                eq(memoryInheritancesTable.sourceContinuityId, entity.sourceContinuityId),
+                eq(memoryInheritancesTable.sourceType, entity.sourceType),
+                entity.sourceMemoryId === null
+                  ? isNull(memoryInheritancesTable.sourceMemoryId)
+                  : eq(memoryInheritancesTable.sourceMemoryId, entity.sourceMemoryId),
+                entity.sourceCanonRecordId === null
+                  ? isNull(memoryInheritancesTable.sourceCanonRecordId)
+                  : eq(memoryInheritancesTable.sourceCanonRecordId, entity.sourceCanonRecordId),
+              ),
+            )
+            .get();
+          if (existingRow !== undefined) {
+            return mapMemoryInheritanceRow(existingRow);
+          }
+          const dedupeKey = inheritanceDedupeKey(entity);
+          if (dedupeKey.length === 0) {
+            throw domainError("VALIDATION_ERROR", "Inheritance dedupe key is invalid");
+          }
+          db.insert(memoryInheritancesTable)
             .values({
               id: entity.id,
-              conversationId: entity.conversationId,
-              worldId: entity.worldId,
-              characterId: entity.characterId,
-              kind: entity.kind,
-              content: entity.content,
-              keywordsJson: JSON.stringify(entity.keywords),
-              coveredFromSequence: entity.coveredFromSequence,
-              coveredToSequence: entity.coveredToSequence,
-              messageCount: entity.messageCount,
+              sourceContinuityId: entity.sourceContinuityId,
+              targetContinuityId: entity.targetContinuityId,
+              sourceMemoryId: entity.sourceMemoryId,
+              sourceCanonRecordId: entity.sourceCanonRecordId,
+              sourceType: entity.sourceType,
+              inheritedSnapshotJson: JSON.stringify(entity.inheritedSnapshot),
+              selectedBy: entity.selectedBy,
+              selectedAt: entity.selectedAt,
               createdAt: entity.createdAt,
-              updatedAt: entity.updatedAt,
-              version: entity.version,
             })
             .run();
           return entity;
         }),
       ),
+
+    getById: (id) => capture("MemoryInheritance", () => requireMemoryInheritanceRow(id)),
+
+    listByTarget: async (query) => {
+      const page = resolvePagination(query);
+      if (!page.ok) return page;
+      return capture("MemoryInheritance", () =>
+        runTx(() => {
+          const filters: SQL[] = [
+            eq(memoryInheritancesTable.targetContinuityId, query.targetContinuityId),
+          ];
+          if (query.sourceType !== undefined) {
+            filters.push(eq(memoryInheritancesTable.sourceType, query.sourceType));
+          }
+          const where = combineFilters(filters);
+          const countRow = db
+            .select({ count: sql<number>`count(*)` })
+            .from(memoryInheritancesTable)
+            .where(where)
+            .get();
+          const rows = db
+            .select()
+            .from(memoryInheritancesTable)
+            .where(where)
+            .orderBy(asc(memoryInheritancesTable.createdAt), asc(memoryInheritancesTable.id))
+            .limit(page.value.limit)
+            .offset(page.value.offset)
+            .all();
+          return paginateResult(
+            rows.map(mapMemoryInheritanceRow),
+            countRow?.count ?? 0,
+            page.value.limit,
+            page.value.offset,
+          );
+        }),
+      );
+    },
   };
 
   return {
@@ -2550,5 +3071,7 @@ export function createSqliteRepositories(
     aiProviders,
     generations,
     memories,
+    continuities,
+    memoryInheritances,
   };
 }

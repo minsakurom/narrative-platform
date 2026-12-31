@@ -74,7 +74,11 @@ Invalid configuration fails fast with a list of every invalid variable.
 SQLite is the default and creates `./data/narrative.db` if needed. Both SQLite and PostgreSQL
 apply pending migrations automatically when the server opens storage (`0005_ai_providers` adds
 `ai_providers`; `0006_chat_memory_and_generations` adds `ai_generations`, `narrative_memories`, and
-2.1 provider capability/parameter columns). No separate migration command is required.
+2.1 provider capability/parameter columns; `0007_narrative_continuities_and_inheritance` adds
+`narrative_continuities`, `memory_inheritances` and `continuity_migration_review`, backfills one
+main continuity per world, attaches legacy conversations/memories/proposals to it with documented
+decisions, and records legacy review indicators without reclassifying conversations). No separate
+migration command is required. See `CONTINUITY-MIGRATION.md` for details.
 
 For PostgreSQL:
 
@@ -215,7 +219,8 @@ workspace.
   validation, preservation bundle).
 - `pnpm --filter @narrative/server test` includes AI provider route tests with mocked provider
   HTTP calls (CRUD, redaction, activation/deletion, env fallback, model discovery/test,
-  replies through stored provider).
+  replies through stored provider) and Phase 2.2 continuity tests (main continuity uniqueness,
+  isolation, memory policy, fork/snapshot inheritance, multilevel canon, context layers A–J).
 - `pnpm test:db` runs storage/migration tests for SQLite and embedded PGlite.
 - Design tests forbid raw color literals outside `styles/tokens.css` and disallow gradients,
   glows, `backdrop-filter`, `text-shadow` and raw purple keywords in component styles.

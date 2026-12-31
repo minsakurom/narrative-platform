@@ -194,3 +194,29 @@ export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export const MAX_MEMORY_CONTENT_LENGTH = 6_000;
 export const MAX_MEMORY_KEYWORDS = 64;
 export const MAX_MEMORY_KEYWORD_LENGTH = 64;
+
+/** Narrative continuity (Phase 2.2). A world has exactly one `main` continuity. */
+export const CONTINUITY_TYPES = ["main", "alternate", "experimental"] as const;
+export type ContinuityType = (typeof CONTINUITY_TYPES)[number];
+export const CONTINUITY_STATUSES = ["active", "archived"] as const;
+export type ContinuityStatus = (typeof CONTINUITY_STATUSES)[number];
+export const INHERITANCE_MODES = ["isolated", "selected_snapshot"] as const;
+export type InheritanceMode = (typeof INHERITANCE_MODES)[number];
+export const MAX_CONTINUITY_NAME_LENGTH = 200;
+export const MAX_INHERITANCE_SELECTED_BY_LENGTH = 200;
+
+/** Memory modality and collective sharing. */
+export const MEMORY_SCOPES = ["individual", "collective"] as const;
+export type MemoryScope = (typeof MEMORY_SCOPES)[number];
+
+/** Multi-level canon scope. */
+export const CANON_SCOPE_TYPES = ["world", "continuity"] as const;
+export type CanonScopeType = (typeof CANON_SCOPE_TYPES)[number];
+
+/** Selectable kinds of elements for explicit continuity inheritance. */
+export const INHERITANCE_SOURCE_TYPES = [
+  "individual_memory",
+  "collective_memory",
+  "canon_event",
+] as const;
+export type InheritanceSourceType = (typeof INHERITANCE_SOURCE_TYPES)[number];

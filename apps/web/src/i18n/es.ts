@@ -1,9 +1,12 @@
+import { continuityTranslations } from "./es-continuity";
+
 /**
  * Complete Spanish phrase table for the Narrative Platform interface.
  * Keys are English source phrases; values are their Spanish equivalents.
  * Template placeholders ({name}) are interpolated after lookup.
  */
 export const esTranslations: Readonly<Record<string, string>> = {
+  ...continuityTranslations,
   Home: "Inicio",
   Studio: "Estudio",
   Observatory: "Observatorio",

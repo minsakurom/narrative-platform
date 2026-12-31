@@ -4,9 +4,15 @@ import type {
   AiProviderProbeRecord,
   CreateAiGenerationInput,
   CreateAiProviderInput,
+  CreateContinuityInput,
+  CreateMemoryInheritanceInput,
   CreateNarrativeMemoryInput,
   FinalizeAiGenerationInput,
+  MemoryInheritance,
+  MemoryScope,
+  NarrativeContinuity,
   NarrativeMemory,
+  UpdateContinuityInput,
   UpdateNarrativeMemoryInput,
   UpdateAiProviderInput,
   CanonChange,
@@ -112,16 +118,32 @@ export interface AiGenerationListQuery extends PageQuery {
 
 export interface NarrativeMemoryListQuery extends PageQuery {
   readonly worldId?: string;
+  readonly continuityId?: string;
   readonly characterId?: string;
   readonly conversationId?: string;
   readonly kind?: "conversation_summary";
+  readonly scope?: MemoryScope;
+  readonly shared?: boolean;
 }
 
 export interface ConversationListQuery extends PageQuery {
   readonly worldId?: string;
+  readonly continuityId?: string;
   readonly characterId?: string;
   readonly status?: ConversationStatus;
   readonly includeArchived?: boolean;
+}
+
+export interface ContinuityListQuery extends PageQuery {
+  readonly worldId?: string;
+  readonly type?: "main" | "alternate" | "experimental";
+  readonly status?: "active" | "archived";
+  readonly includeArchived?: boolean;
+}
+
+export interface MemoryInheritanceListQuery extends PageQuery {
+  readonly targetContinuityId: string;
+  readonly sourceType?: "individual_memory" | "collective_memory" | "canon_event";
 }
 
 export interface MessageListQuery extends PageQuery {
@@ -132,6 +154,9 @@ export interface MessageListQuery extends PageQuery {
 export interface CanonProposalListQuery extends PageQuery {
   readonly conversationId?: string;
   readonly worldId?: string;
+  readonly continuityId?: string;
+  readonly originContinuityId?: string;
+  readonly scopeType?: "world" | "continuity";
   readonly status?: CanonProposalStatus;
 }
 
@@ -277,6 +302,22 @@ export interface NarrativeMemoryRepository {
   upsertByConversation(input: CreateNarrativeMemoryInput): Promise<Result<NarrativeMemory>>;
 }
 
+export interface ContinuityRepository {
+  create(input: CreateContinuityInput): Promise<Result<NarrativeContinuity>>;
+  getById(id: string): Promise<Result<NarrativeContinuity>>;
+  getMainByWorld(worldId: string): Promise<Result<NarrativeContinuity | null>>;
+  list(query: ContinuityListQuery): Promise<Result<Paginated<NarrativeContinuity>>>;
+  update(id: string, input: UpdateContinuityInput): Promise<Result<NarrativeContinuity>>;
+  archive(id: string): Promise<Result<NarrativeContinuity>>;
+  restore(id: string): Promise<Result<NarrativeContinuity>>;
+}
+
+export interface MemoryInheritanceRepository {
+  create(input: CreateMemoryInheritanceInput): Promise<Result<MemoryInheritance>>;
+  getById(id: string): Promise<Result<MemoryInheritance>>;
+  listByTarget(query: MemoryInheritanceListQuery): Promise<Result<Paginated<MemoryInheritance>>>;
+}
+
 export interface StorageRepositories {
   readonly universes: UniverseRepository;
   readonly worlds: WorldRepository;
@@ -292,6 +333,8 @@ export interface StorageRepositories {
   readonly aiProviders: AiProviderRepository;
   readonly generations: AiGenerationRepository;
   readonly memories: NarrativeMemoryRepository;
+  readonly continuities: ContinuityRepository;
+  readonly memoryInheritances: MemoryInheritanceRepository;
 }
 
 export interface AppliedMigration {

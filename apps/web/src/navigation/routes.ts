@@ -59,6 +59,13 @@ export const STUDIO_SECTIONS = [
     icon: "conversation",
     description: "Roleplay chat with characters using manual writing or AI-assisted replies.",
   },
+  {
+    id: "continuities",
+    label: "Continuities",
+    icon: "relationship",
+    description:
+      "Narrative branches, genealogy, memory and canon policies, and explicit memory inheritance.",
+  },
 ] as const satisfies readonly NavSection[];
 
 export const CHARACTERS_SECTIONS = [

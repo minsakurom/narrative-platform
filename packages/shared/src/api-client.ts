@@ -26,7 +26,29 @@ import {
   conversationReplyStreamRoute,
   conversationRestoreRoute,
   conversationSchema,
+  continuityForkRoute,
+  continuityInheritRoute,
+  continuityInheritableItemsRoute,
+  continuityInheritedMemoriesRoute,
+  continuityLineageResponseSchema,
+  continuityLineageRoute,
+  continuityListResponseSchema,
+  continuityMemoriesRoute,
+  continuityMemoryPolicyRoute,
+  continuitySchema,
+  createContinuityMemoryRequestSchema,
+  createContinuityRequestSchema,
+  forkContinuityRequestSchema,
+  forkContinuityResponseSchema,
+  inheritContinuityRequestSchema,
+  inheritContinuityResponseSchema,
+  inheritableItemsResponseSchema,
+  inheritedMemoriesResponseSchema,
+  memorySharingRoute,
   narrativeContextSchema,
+  narrativeMemoryListResponseSchema,
+  narrativeMemoryRecordSchema,
+  patchMemoryPolicyRequestSchema,
   replyStreamEventSchema,
   replyStreamRequestSchema,
   createCharacterRequestSchema,
@@ -65,8 +87,10 @@ import {
   universeListResponseSchema,
   universeSchema,
   updateCharacterRequestSchema,
+  updateContinuityRequestSchema,
   updateConversationRequestSchema,
   updateLocationRequestSchema,
+  updateMemorySharingRequestSchema,
   updateRelationshipRequestSchema,
   updateSessionRequestSchema,
   updateStoryRequestSchema,
@@ -90,8 +114,24 @@ import {
   type CharacterListResponse,
   type ClientConfig,
   type ClientConfigInput,
+  type ContinuityDto,
+  type ContinuityLineageResponse,
+  type ContinuityListResponse,
   type ConversationDto,
   type ConversationListResponse,
+  type CreateContinuityMemoryRequest,
+  type CreateContinuityRequest,
+  type ForkContinuityRequest,
+  type ForkContinuityResponse,
+  type InheritContinuityRequest,
+  type InheritContinuityResponse,
+  type InheritableItemsResponse,
+  type InheritedMemoriesResponse,
+  type NarrativeMemoryListResponse,
+  type NarrativeMemoryRecordDto,
+  type PatchMemoryPolicyRequest,
+  type UpdateContinuityRequest,
+  type UpdateMemorySharingRequest,
   type CreateAiProviderRequest,
   type CreateCharacterRequest,
   type CreateConversationRequest,
@@ -214,9 +254,23 @@ export interface EventListQuery extends PaginationQuery {
 
 export interface ConversationListQuery extends PaginationQuery {
   readonly worldId?: string;
+  readonly continuityId?: string;
   readonly characterId?: string;
   readonly status?: ConversationDto["status"];
   readonly includeArchived?: boolean;
+}
+
+export interface WorldContinuityListQuery extends PaginationQuery {
+  readonly type?: ContinuityDto["type"];
+  readonly status?: ContinuityDto["status"];
+  readonly includeArchived?: boolean;
+}
+
+export interface ContinuityMemoryListQuery extends PaginationQuery {
+  readonly characterId?: string;
+  readonly conversationId?: string;
+  readonly scope?: "individual" | "collective";
+  readonly shared?: boolean;
 }
 
 export interface MessageListQuery extends PaginationQuery {
@@ -807,6 +861,7 @@ export class NarrativeApiClient {
         limit: query.limit,
         offset: query.offset,
         worldId: query.worldId,
+        continuityId: query.continuityId,
         characterId: query.characterId,
         status: query.status,
         includeArchived: query.includeArchived,
@@ -877,6 +932,171 @@ export class NarrativeApiClient {
 
   getConversationContext(id: string, options: RequestOptions = {}): Promise<NarrativeContextDto> {
     return this.request(conversationContextRoute(id), narrativeContextSchema, options);
+  }
+
+  listWorldContinuities(
+    worldId: string,
+    query: WorldContinuityListQuery = {},
+    options: RequestOptions = {},
+  ): Promise<ContinuityListResponse> {
+    return this.request(
+      buildQuery(`${API_ROUTES.worlds}/${encodePathSegment(worldId)}/continuities`, {
+        limit: query.limit,
+        offset: query.offset,
+        type: query.type,
+        status: query.status,
+        includeArchived: query.includeArchived,
+      }),
+      continuityListResponseSchema,
+      options,
+    );
+  }
+
+  createContinuity(
+    worldId: string,
+    input: CreateContinuityRequest,
+    options: RequestOptions = {},
+  ): Promise<ContinuityDto> {
+    const body = createContinuityRequestSchema.parse(input);
+    return this.request(
+      `${API_ROUTES.worlds}/${encodePathSegment(worldId)}/continuities`,
+      continuitySchema,
+      { ...options, method: "POST", body },
+    );
+  }
+
+  getContinuity(id: string, options: RequestOptions = {}): Promise<ContinuityDto> {
+    return this.request(
+      `${API_ROUTES.continuities}/${encodePathSegment(id)}`,
+      continuitySchema,
+      options,
+    );
+  }
+
+  updateContinuity(
+    id: string,
+    input: UpdateContinuityRequest,
+    options: RequestOptions = {},
+  ): Promise<ContinuityDto> {
+    const body = updateContinuityRequestSchema.parse(input);
+    return this.request(`${API_ROUTES.continuities}/${encodePathSegment(id)}`, continuitySchema, {
+      ...options,
+      method: "PATCH",
+      body,
+    });
+  }
+
+  patchContinuityMemoryPolicy(
+    id: string,
+    input: PatchMemoryPolicyRequest,
+    options: RequestOptions = {},
+  ): Promise<ContinuityDto> {
+    const body = patchMemoryPolicyRequestSchema.parse(input);
+    return this.request(continuityMemoryPolicyRoute(id), continuitySchema, {
+      ...options,
+      method: "PATCH",
+      body,
+    });
+  }
+
+  forkContinuity(
+    id: string,
+    input: ForkContinuityRequest,
+    options: RequestOptions = {},
+  ): Promise<ForkContinuityResponse> {
+    const body = forkContinuityRequestSchema.parse(input);
+    return this.request(continuityForkRoute(id), forkContinuityResponseSchema, {
+      ...options,
+      method: "POST",
+      body,
+    });
+  }
+
+  getContinuityLineage(
+    id: string,
+    options: RequestOptions = {},
+  ): Promise<ContinuityLineageResponse> {
+    return this.request(continuityLineageRoute(id), continuityLineageResponseSchema, options);
+  }
+
+  listContinuityMemories(
+    id: string,
+    query: ContinuityMemoryListQuery = {},
+    options: RequestOptions = {},
+  ): Promise<NarrativeMemoryListResponse> {
+    return this.request(
+      buildQuery(continuityMemoriesRoute(id), {
+        limit: query.limit,
+        offset: query.offset,
+        characterId: query.characterId,
+        conversationId: query.conversationId,
+        scope: query.scope,
+        shared: query.shared,
+      }),
+      narrativeMemoryListResponseSchema,
+      options,
+    );
+  }
+
+  createContinuityMemory(
+    id: string,
+    input: CreateContinuityMemoryRequest,
+    options: RequestOptions = {},
+  ): Promise<NarrativeMemoryRecordDto> {
+    const body = createContinuityMemoryRequestSchema.parse(input);
+    return this.request(continuityMemoriesRoute(id), narrativeMemoryRecordSchema, {
+      ...options,
+      method: "POST",
+      body,
+    });
+  }
+
+  updateMemorySharing(
+    memoryId: string,
+    input: UpdateMemorySharingRequest,
+    options: RequestOptions = {},
+  ): Promise<NarrativeMemoryRecordDto> {
+    const body = updateMemorySharingRequestSchema.parse(input);
+    return this.request(memorySharingRoute(memoryId), narrativeMemoryRecordSchema, {
+      ...options,
+      method: "PATCH",
+      body,
+    });
+  }
+
+  listInheritableItems(
+    id: string,
+    options: RequestOptions = {},
+  ): Promise<InheritableItemsResponse> {
+    return this.request(
+      continuityInheritableItemsRoute(id),
+      inheritableItemsResponseSchema,
+      options,
+    );
+  }
+
+  inheritContinuity(
+    id: string,
+    input: InheritContinuityRequest,
+    options: RequestOptions = {},
+  ): Promise<InheritContinuityResponse> {
+    const body = inheritContinuityRequestSchema.parse(input);
+    return this.request(continuityInheritRoute(id), inheritContinuityResponseSchema, {
+      ...options,
+      method: "POST",
+      body,
+    });
+  }
+
+  listInheritedMemories(
+    id: string,
+    options: RequestOptions = {},
+  ): Promise<InheritedMemoriesResponse> {
+    return this.request(
+      continuityInheritedMemoriesRoute(id),
+      inheritedMemoriesResponseSchema,
+      options,
+    );
   }
 
   listConversationGenerations(

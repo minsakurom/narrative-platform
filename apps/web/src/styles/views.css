@@ -2333,3 +2333,23 @@
   color: var(--color-accent-strong);
   font-size: var(--font-size-lg);
 }
+
+.chat-continuity-group + .chat-continuity-group {
+  margin-top: 0.75rem;
+}
+
+.chat-continuity-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.chat-continuity-option--selected {
+  box-shadow: inset 2px 0 0 currentColor;
+}
+
+.chat-continuity-switch {
+  min-width: 12rem;
+}

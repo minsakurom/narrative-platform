@@ -64,6 +64,7 @@ describe("VIS-001 navigation routes", () => {
       "characters",
       "locations",
       "conversations",
+      "continuities",
     ]);
     expect(CHARACTERS_SECTIONS.map((item) => item.id)).toEqual(["catalog", "conversations"]);
     expect(OBSERVATORY_SECTIONS.map((item) => item.id)).toEqual([

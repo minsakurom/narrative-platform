@@ -32,6 +32,7 @@ import {
   EditUniverseDialog,
   EditWorldDialog,
 } from "./ManageDialogs";
+import { ContinuitiesSection } from "./ContinuitiesSection";
 import { ConversationsSection } from "./ConversationsSection";
 import { characterContextLine } from "./characterVisual";
 import { DetailRow, EventFeed, NoWorldState, PageHeader, WorldNote } from "./shared";
@@ -342,6 +343,8 @@ export function StudioView({ section }: { readonly section: string }) {
           <LocationsSection onSelect={(location) => select({ kind: "location", location })} />
         ) : section === "conversations" ? (
           <ConversationsSection key={selectedWorldId ?? "no-world"} />
+        ) : section === "continuities" ? (
+          <ContinuitiesSection />
         ) : (
           <WorldsSection onSelect={(world) => select({ kind: "world", world })} />
         )}

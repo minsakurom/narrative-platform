@@ -6,7 +6,7 @@ reload, cancellation and server restart. It is implemented across `@narrative/co
 
 ## Architecture and Persistence
 
-- **Conversations (`conversations`)**: scoped to `(worldId, characterId, storyId?)` with
+- **Conversations (`conversations`)**: scoped to `(worldId, continuityId, characterId, storyId?)` with
   title, scene, status (`active | archived`), `modifiedAt` activity ordering, optimistic locking
   (`version`), `archive`, `restore`, and transactional permanent `delete` (cascading proposals,
   messages, generations, and memories inside a single transaction).
@@ -60,6 +60,27 @@ completed | cancelled | failed | interrupted`) storing `providerId`, `providerNa
   `Ctrl/Cmd+Enter` (send + AI reply).
 - Collapsible **Context & memory** inspection drawer and collapsible canon proposal drawer.
 - Archive/Restore toggle and explicit confirmation dialog for permanent conversation deletion.
+
+## Narrative Continuities (Phase 2.2)
+
+- **Continuity scoping**: every conversation belongs to a narrative continuity inside its world
+  (`continuity_id`). Creating a world creates exactly one `main` continuity; when a conversation is
+  created without a continuity, the world's main continuity is resolved. An alternate/experimental
+  continuity must be created explicitly (`POST /api/v1/worlds/:worldId/continuities` or a fork).
+- **Archived continuity**: appending messages to a conversation whose continuity is archived fails
+  with `INVALID_TRANSITION`; existing messages, generations, memories and canon remain readable and
+  untouched.
+- **Context & memory drawer**: the drawer is implemented in `NarrativeContextDrawer.tsx` and shows
+  the 10-layer context (A–J), the active continuity and its memory/canon policies, confirmed vs.
+  inherited canon, inherited memory snapshots, current summary, retrieved individual/shared
+  collective memories with provenance, and relationships.
+- **Chat header**: displays the active narrative reality (main or branch type) and memory policy.
+  The **Change continuity** selector switches the viewed conversation/continuity explicitly without
+  mutating the conversation or losing history; new conversations require choosing an active
+  continuity.
+- **Conversations list**: groups and filters conversations by continuity so the Personajes
+  environment inherits the same grouping without a separate admin panel.
+- See `NARRATIVE-CONTINUITIES.md` and `MEMORY-INHERITANCE.md` for full semantics and API routes.
 
 ## Known Limitations
 

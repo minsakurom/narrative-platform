@@ -24,6 +24,7 @@ import { createAiProvider, type AiProvider } from "./ai.js";
 import { isServiceUnavailableError } from "./errors.js";
 import { ActiveGenerationRegistry } from "./generation-registry.js";
 import { registerAiProviderRoutes } from "./routes/ai-providers.js";
+import { registerContinuityRoutes } from "./routes/continuities.js";
 import { registerConversationRoutes } from "./routes/conversations.js";
 import { registerDomainRoutes } from "./routes/domain.js";
 import {
@@ -280,6 +281,7 @@ export async function buildApp(options: BuildAppOptions): Promise<FastifyInstanc
     }
     const generationRegistry = new ActiveGenerationRegistry();
     registerDomainRoutes(app, storage.repositories);
+    registerContinuityRoutes(app, storage);
     registerConversationRoutes(app, storage, ai, generationRegistry);
     registerAiProviderRoutes(app, storage, ai);
     registerRuntimeRoutes(app, runtime);

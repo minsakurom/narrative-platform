@@ -25,6 +25,7 @@ test.describe("VIS-001 Studio creation and shell context", () => {
       "Characters",
       "Locations",
       "Conversations",
+      "Continuities",
     ]);
     await expect(page.getByRole("heading", { name: "No universe yet" })).toBeVisible();
     await expect(page.getByRole("button", { name: "New world" })).toBeDisabled();

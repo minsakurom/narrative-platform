@@ -1,4 +1,5 @@
 import { type Clock, readClock, systemClock } from "./clock.js";
+import { createCanonScope, type CanonScope } from "./continuity.js";
 import { DomainError } from "./errors.js";
 import { assertEntityId, generateEntityId } from "./ids.js";
 import { normalizeJsonObject, type JsonObject } from "./json.js";
@@ -32,6 +33,7 @@ export type { CanonChangeKind, CanonProposalStatus, ConversationStatus, MessageR
 export interface Conversation {
   readonly id: string;
   readonly worldId: string;
+  readonly continuityId: string;
   readonly characterId: string;
   readonly storyId: string | null;
   readonly title: string;
@@ -47,6 +49,7 @@ export interface Conversation {
 export interface CreateConversationInput {
   readonly id?: string;
   readonly worldId: string;
+  readonly continuityId?: string;
   readonly characterId: string;
   readonly storyId?: string | null;
   readonly title: string;
@@ -112,6 +115,8 @@ export interface CanonProposal {
   readonly id: string;
   readonly conversationId: string;
   readonly worldId: string;
+  readonly originContinuityId: string;
+  readonly scope: CanonScope;
   readonly messageId: string;
   readonly summary: string;
   readonly changes: readonly CanonChange[];
@@ -126,6 +131,12 @@ export interface CreateCanonProposalInput extends CanonProposalDraft {
   readonly conversationId: string;
   readonly worldId: string;
   readonly messageId: string;
+  readonly originContinuityId?: string;
+  readonly scope?: {
+    readonly type: "world" | "continuity";
+    readonly worldId?: string;
+    readonly continuityId?: string | null;
+  };
 }
 
 const CONVERSATION_UPDATE_FIELDS = ["title", "storyId", "scene", "metadata"] as const;
@@ -282,6 +293,10 @@ export function createConversation(
   return {
     id: input.id === undefined ? generateEntityId() : assertEntityId(input.id, "id"),
     worldId: assertEntityId(input.worldId, "worldId"),
+    continuityId:
+      input.continuityId === undefined
+        ? generateEntityId()
+        : assertEntityId(input.continuityId, "continuityId"),
     characterId: assertEntityId(input.characterId, "characterId"),
     storyId:
       input.storyId === undefined || input.storyId === null
@@ -400,14 +415,31 @@ export function createCanonProposal(
   clock: Clock = systemClock,
 ): CanonProposal {
   const now = readClock(clock);
+  const worldId = assertEntityId(input.worldId, "worldId");
   const draft = normalizeCanonDraft({
     summary: input.summary,
     changes: input.changes,
   });
+  const scope = createCanonScope({
+    type: input.scope?.type ?? "world",
+    worldId: input.scope?.worldId ?? worldId,
+    continuityId: input.scope?.continuityId ?? null,
+  });
+  if (scope.worldId !== worldId) {
+    throw validationError("Canon proposal scope world must match proposal world", {
+      field: "scope.worldId",
+    });
+  }
+  const originContinuityId =
+    input.originContinuityId !== undefined
+      ? assertEntityId(input.originContinuityId, "originContinuityId")
+      : (scope.continuityId ?? worldId);
   return {
     id: input.id === undefined ? generateEntityId() : assertEntityId(input.id, "id"),
     conversationId: assertEntityId(input.conversationId, "conversationId"),
-    worldId: assertEntityId(input.worldId, "worldId"),
+    worldId,
+    originContinuityId,
+    scope,
     messageId: assertEntityId(input.messageId, "messageId"),
     summary: draft.summary,
     changes: draft.changes,

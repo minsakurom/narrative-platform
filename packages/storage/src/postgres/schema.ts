@@ -263,6 +263,52 @@ export const pgEventsTable = pgTable(
   ],
 );
 
+export const pgNarrativeContinuitiesTable = pgTable(
+  "narrative_continuities",
+  {
+    id: text("id").primaryKey(),
+    worldId: text("world_id")
+      .notNull()
+      .references(() => pgWorldsTable.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    type: text("type").notNull(),
+    status: text("status").notNull(),
+    parentContinuityId: text("parent_continuity_id"),
+    inheritanceMode: text("inheritance_mode").notNull(),
+    memoryPolicyJson: jsonb("memory_policy_json").$type<JsonObject>().notNull(),
+    canonPolicyJson: jsonb("canon_policy_json").$type<JsonObject>().notNull(),
+    metadataJson: jsonb("metadata_json").$type<JsonObject>().notNull(),
+    createdAt: text("created_at").notNull(),
+    modifiedAt: text("modified_at").notNull(),
+    archivedAt: text("archived_at"),
+    version: integer("version").notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_narrative_continuities_world_id").on(table.worldId, table.id),
+    uniqueIndex("uq_narrative_continuities_world_main")
+      .on(table.worldId)
+      .where(sql`${table.type} = 'main'`),
+    check(
+      "chk_narrative_continuities_type",
+      sql`${table.type} IN ('main', 'alternate', 'experimental')`,
+    ),
+    check("chk_narrative_continuities_status", sql`${table.status} IN ('active', 'archived')`),
+    check(
+      "chk_narrative_continuities_inheritance_mode",
+      sql`${table.inheritanceMode} IN ('isolated', 'selected_snapshot')`,
+    ),
+    check("chk_narrative_continuities_version", sql`${table.version} >= 1`),
+    index("idx_narrative_continuities_world").on(
+      table.worldId,
+      table.type,
+      table.status,
+      table.createdAt,
+      table.id,
+    ),
+  ],
+);
+
 export const pgConversationsTable = pgTable(
   "conversations",
   {
@@ -270,6 +316,7 @@ export const pgConversationsTable = pgTable(
     worldId: text("world_id")
       .notNull()
       .references(() => pgWorldsTable.id, { onDelete: "restrict" }),
+    continuityId: text("continuity_id").notNull(),
     characterId: text("character_id").notNull(),
     storyId: text("story_id"),
     title: text("title").notNull(),
@@ -283,6 +330,12 @@ export const pgConversationsTable = pgTable(
   },
   (table) => [
     uniqueIndex("uq_conversations_world_id").on(table.worldId, table.id),
+    uniqueIndex("uq_conversations_scope_identity").on(table.id, table.worldId, table.continuityId),
+    foreignKey({
+      columns: [table.worldId, table.continuityId],
+      foreignColumns: [pgNarrativeContinuitiesTable.worldId, pgNarrativeContinuitiesTable.id],
+      name: "fk_conversations_continuity_same_world",
+    }).onDelete("restrict"),
     foreignKey({
       columns: [table.worldId, table.characterId],
       foreignColumns: [pgCharactersTable.worldId, pgCharactersTable.id],
@@ -300,6 +353,12 @@ export const pgConversationsTable = pgTable(
       table.characterId,
       table.status,
       table.createdAt,
+      table.id,
+    ),
+    index("idx_conversations_continuity").on(
+      table.continuityId,
+      table.status,
+      table.modifiedAt,
       table.id,
     ),
   ],
@@ -334,6 +393,9 @@ export const pgCanonProposalsTable = pgTable(
     worldId: text("world_id")
       .notNull()
       .references(() => pgWorldsTable.id, { onDelete: "restrict" }),
+    originContinuityId: text("origin_continuity_id").notNull(),
+    scopeType: text("scope_type").notNull().default("world"),
+    continuityId: text("continuity_id"),
     messageId: text("message_id")
       .notNull()
       .references(() => pgMessagesTable.id, { onDelete: "restrict" }),
@@ -362,6 +424,14 @@ export const pgCanonProposalsTable = pgTable(
       table.id,
     ),
     index("idx_canon_proposals_world").on(table.worldId, table.status, table.createdAt, table.id),
+    index("idx_canon_proposals_scope").on(
+      table.worldId,
+      table.scopeType,
+      table.continuityId,
+      table.status,
+      table.createdAt,
+      table.id,
+    ),
   ],
 );
 
@@ -443,6 +513,7 @@ export const pgNarrativeMemoriesTable = pgTable(
       .notNull()
       .references(() => pgConversationsTable.id, { onDelete: "cascade" }),
     worldId: text("world_id").notNull(),
+    continuityId: text("continuity_id").notNull(),
     characterId: text("character_id").notNull(),
     kind: text("kind").notNull(),
     content: text("content").notNull(),
@@ -450,6 +521,13 @@ export const pgNarrativeMemoriesTable = pgTable(
     coveredFromSequence: integer("covered_from_sequence").notNull(),
     coveredToSequence: integer("covered_to_sequence").notNull(),
     messageCount: integer("message_count").notNull(),
+    scope: text("scope").notNull().default("individual"),
+    shared: boolean("shared").notNull().default(false),
+    sharedAt: text("shared_at"),
+    sharingJustification: text("sharing_justification"),
+    experiencedByCharacterId: text("experienced_by_character_id").notNull(),
+    rememberedByCharacterId: text("remembered_by_character_id").notNull(),
+    metadataJson: jsonb("metadata_json").$type<JsonObject>().notNull().default({}),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
     version: integer("version").notNull(),
@@ -457,6 +535,7 @@ export const pgNarrativeMemoriesTable = pgTable(
   (table) => [
     uniqueIndex("uq_narrative_memories_conversation_kind").on(table.conversationId, table.kind),
     check("chk_narrative_memories_kind", sql`${table.kind} IN ('conversation_summary')`),
+    check("chk_narrative_memories_scope", sql`${table.scope} IN ('individual', 'collective')`),
     check(
       "chk_narrative_memories_range",
       sql`${table.coveredFromSequence} >= 1 AND ${table.coveredToSequence} >= ${table.coveredFromSequence} AND ${table.messageCount} >= 1`,
@@ -467,6 +546,69 @@ export const pgNarrativeMemoriesTable = pgTable(
       table.characterId,
       table.kind,
       table.updatedAt,
+    ),
+    index("idx_narrative_memories_continuity_scope").on(
+      table.continuityId,
+      table.characterId,
+      table.scope,
+      table.kind,
+      table.updatedAt,
+    ),
+    index("idx_narrative_memories_collective_shared")
+      .on(table.continuityId, table.scope, table.shared, table.updatedAt)
+      .where(sql`${table.scope} = 'collective' AND ${table.shared} = TRUE`),
+  ],
+);
+
+export const pgMemoryInheritancesTable = pgTable(
+  "memory_inheritances",
+  {
+    id: text("id").primaryKey(),
+    sourceContinuityId: text("source_continuity_id")
+      .notNull()
+      .references(() => pgNarrativeContinuitiesTable.id, { onDelete: "restrict" }),
+    targetContinuityId: text("target_continuity_id")
+      .notNull()
+      .references(() => pgNarrativeContinuitiesTable.id, { onDelete: "restrict" }),
+    sourceMemoryId: text("source_memory_id"),
+    sourceCanonRecordId: text("source_canon_record_id"),
+    sourceType: text("source_type").notNull(),
+    inheritedSnapshotJson: jsonb("inherited_snapshot_json").$type<JsonObject>().notNull(),
+    selectedBy: text("selected_by").notNull(),
+    selectedAt: text("selected_at").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    check(
+      "chk_memory_inheritances_source_type",
+      sql`${table.sourceType} IN ('individual_memory', 'collective_memory', 'canon_event')`,
+    ),
+    check(
+      "chk_memory_inheritances_source_reference",
+      sql`(${table.sourceType} = 'canon_event' AND ${table.sourceCanonRecordId} IS NOT NULL AND ${table.sourceMemoryId} IS NULL) OR (${table.sourceType} <> 'canon_event' AND ${table.sourceMemoryId} IS NOT NULL AND ${table.sourceCanonRecordId} IS NULL)`,
+    ),
+    uniqueIndex("uq_memory_inheritances_memory")
+      .on(
+        table.targetContinuityId,
+        table.sourceContinuityId,
+        table.sourceType,
+        table.sourceMemoryId,
+      )
+      .where(sql`${table.sourceMemoryId} IS NOT NULL`),
+    uniqueIndex("uq_memory_inheritances_canon")
+      .on(
+        table.targetContinuityId,
+        table.sourceContinuityId,
+        table.sourceType,
+        table.sourceCanonRecordId,
+      )
+      .where(sql`${table.sourceCanonRecordId} IS NOT NULL`),
+    index("idx_memory_inheritances_target").on(table.targetContinuityId, table.createdAt, table.id),
+    index("idx_memory_inheritances_source").on(
+      table.sourceContinuityId,
+      table.sourceType,
+      table.createdAt,
+      table.id,
     ),
   ],
 );
@@ -487,4 +629,6 @@ export const postgresSchema = {
   aiProviders: pgAiProvidersTable,
   aiGenerations: pgAiGenerationsTable,
   narrativeMemories: pgNarrativeMemoriesTable,
+  narrativeContinuities: pgNarrativeContinuitiesTable,
+  memoryInheritances: pgMemoryInheritancesTable,
 };

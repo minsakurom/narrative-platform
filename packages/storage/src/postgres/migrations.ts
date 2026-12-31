@@ -361,6 +361,330 @@ CREATE INDEX IF NOT EXISTS idx_narrative_memories_scope
   ON narrative_memories (world_id, character_id, kind, updated_at);
 `,
   },
+  {
+    version: 7,
+    name: "0007_narrative_continuities_and_inheritance",
+    sql: `
+CREATE TABLE IF NOT EXISTS narrative_continuities (
+  id TEXT PRIMARY KEY NOT NULL,
+  world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('main', 'alternate', 'experimental')),
+  status TEXT NOT NULL CHECK (status IN ('active', 'archived')),
+  parent_continuity_id TEXT REFERENCES narrative_continuities(id) ON DELETE RESTRICT,
+  inheritance_mode TEXT NOT NULL CHECK (inheritance_mode IN ('isolated', 'selected_snapshot')),
+  memory_policy_json JSONB NOT NULL,
+  canon_policy_json JSONB NOT NULL,
+  metadata_json JSONB NOT NULL,
+  created_at TEXT NOT NULL,
+  modified_at TEXT NOT NULL,
+  archived_at TEXT,
+  version INTEGER NOT NULL CHECK (version >= 1),
+  UNIQUE (world_id, id),
+  CHECK (type <> 'main' OR parent_continuity_id IS NULL),
+  CHECK (parent_continuity_id IS NULL OR parent_continuity_id <> id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_narrative_continuities_world_main
+  ON narrative_continuities (world_id)
+  WHERE type = 'main';
+
+CREATE INDEX IF NOT EXISTS idx_narrative_continuities_world
+  ON narrative_continuities (world_id, type, status, created_at, id);
+
+CREATE INDEX IF NOT EXISTS idx_narrative_continuities_parent
+  ON narrative_continuities (parent_continuity_id);
+
+CREATE OR REPLACE FUNCTION validate_continuity_parent()
+RETURNS trigger AS $$
+BEGIN
+  IF NEW.parent_continuity_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM narrative_continuities p
+    WHERE p.id = NEW.parent_continuity_id AND p.world_id = NEW.world_id
+  ) THEN
+    RAISE EXCEPTION 'parentContinuityId must belong to the same world';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_narrative_continuities_parent_same_world ON narrative_continuities;
+CREATE TRIGGER trg_narrative_continuities_parent_same_world
+BEFORE INSERT OR UPDATE ON narrative_continuities
+FOR EACH ROW EXECUTE FUNCTION validate_continuity_parent();
+
+INSERT INTO narrative_continuities (
+  id, world_id, name, description, type, status, parent_continuity_id,
+  inheritance_mode, memory_policy_json, canon_policy_json, metadata_json,
+  created_at, modified_at, archived_at, version
+)
+SELECT
+  substr(m, 1, 8) || '-' || substr(m, 9, 4) || '-4' || substr(m, 14, 3) ||
+    '-8' || substr(m, 18, 3) || '-' || substr(m, 21, 12),
+  w.id,
+  'Main',
+  'Main continuity created automatically during the 2.2 migration for world "' || w.name ||
+    '". Conversations that existed before continuities were introduced are associated with this continuity.',
+  'main',
+  'active',
+  NULL,
+  'isolated',
+  '{"individualMemory":true,"collectiveMemory":false,"crossConversationRetrieval":true}'::jsonb,
+  '{"inheritWorldCanon":true,"allowContinuityCanon":true}'::jsonb,
+  '{"createdBy":"migration-0007"}'::jsonb,
+  to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  NULL,
+  1
+FROM worlds w
+CROSS JOIN LATERAL (SELECT md5('continuity-main:' || w.id) AS m) AS seed
+WHERE NOT EXISTS (
+  SELECT 1 FROM narrative_continuities c WHERE c.world_id = w.id AND c.type = 'main'
+)
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS continuity_id TEXT;
+
+UPDATE conversations c
+SET continuity_id = n.id
+FROM narrative_continuities n
+WHERE n.world_id = c.world_id AND n.type = 'main' AND c.continuity_id IS NULL;
+
+ALTER TABLE conversations ALTER COLUMN continuity_id SET NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_conversations_scope_identity
+  ON conversations (id, world_id, continuity_id);
+
+CREATE INDEX IF NOT EXISTS idx_conversations_continuity
+  ON conversations (continuity_id, status, modified_at, id);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'fk_conversations_continuity_same_world'
+  ) THEN
+    ALTER TABLE conversations
+      ADD CONSTRAINT fk_conversations_continuity_same_world
+      FOREIGN KEY (world_id, continuity_id)
+      REFERENCES narrative_continuities (world_id, id) ON DELETE RESTRICT;
+  END IF;
+END $$;
+
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS continuity_id TEXT;
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS scope TEXT NOT NULL DEFAULT 'individual'
+  CHECK (scope IN ('individual', 'collective'));
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS shared BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS shared_at TEXT;
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS sharing_justification TEXT;
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS experienced_by_character_id TEXT;
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS remembered_by_character_id TEXT;
+ALTER TABLE narrative_memories ADD COLUMN IF NOT EXISTS metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- Multiple distinct memories may now belong to the same conversation (for
+-- example individual and collective memories with explicit provenance), so the
+-- legacy one-summary-per-conversation uniqueness rule is replaced by scoped
+-- application-level upserts.
+ALTER TABLE narrative_memories
+  DROP CONSTRAINT IF EXISTS narrative_memories_conversation_id_kind_key;
+
+UPDATE narrative_memories m
+SET continuity_id = c.continuity_id
+FROM conversations c
+WHERE c.id = m.conversation_id AND m.continuity_id IS NULL;
+
+UPDATE narrative_memories
+SET experienced_by_character_id = character_id
+WHERE experienced_by_character_id IS NULL;
+
+UPDATE narrative_memories
+SET remembered_by_character_id = character_id
+WHERE remembered_by_character_id IS NULL;
+
+UPDATE narrative_memories
+SET shared_at = updated_at
+WHERE scope = 'collective' AND shared = TRUE AND shared_at IS NULL;
+
+ALTER TABLE narrative_memories ALTER COLUMN continuity_id SET NOT NULL;
+ALTER TABLE narrative_memories ALTER COLUMN experienced_by_character_id SET NOT NULL;
+ALTER TABLE narrative_memories ALTER COLUMN remembered_by_character_id SET NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_narrative_memories_continuity_scope
+  ON narrative_memories (continuity_id, character_id, scope, kind, updated_at);
+
+CREATE INDEX IF NOT EXISTS idx_narrative_memories_collective_shared
+  ON narrative_memories (continuity_id, scope, shared, updated_at)
+  WHERE scope = 'collective' AND shared = TRUE;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'fk_narrative_memories_conversation_scope'
+  ) THEN
+    ALTER TABLE narrative_memories
+      ADD CONSTRAINT fk_narrative_memories_conversation_scope
+      FOREIGN KEY (conversation_id, world_id, continuity_id)
+      REFERENCES conversations (id, world_id, continuity_id) ON DELETE CASCADE;
+  END IF;
+END $$;
+
+ALTER TABLE canon_proposals ADD COLUMN IF NOT EXISTS origin_continuity_id TEXT;
+ALTER TABLE canon_proposals ADD COLUMN IF NOT EXISTS scope_type TEXT NOT NULL DEFAULT 'world'
+  CHECK (scope_type IN ('world', 'continuity'));
+ALTER TABLE canon_proposals ADD COLUMN IF NOT EXISTS continuity_id TEXT;
+
+UPDATE canon_proposals p
+SET origin_continuity_id = c.continuity_id
+FROM conversations c
+WHERE c.id = p.conversation_id AND p.origin_continuity_id IS NULL;
+
+ALTER TABLE canon_proposals ALTER COLUMN origin_continuity_id SET NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_canon_proposals_scope
+  ON canon_proposals (world_id, scope_type, continuity_id, status, created_at, id);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'fk_canon_proposals_conversation_origin'
+  ) THEN
+    ALTER TABLE canon_proposals
+      ADD CONSTRAINT fk_canon_proposals_conversation_origin
+      FOREIGN KEY (conversation_id, world_id, origin_continuity_id)
+      REFERENCES conversations (id, world_id, continuity_id) ON DELETE RESTRICT;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'chk_canon_proposals_scope'
+  ) THEN
+    ALTER TABLE canon_proposals
+      ADD CONSTRAINT chk_canon_proposals_scope
+      CHECK (
+        (scope_type = 'world' AND continuity_id IS NULL)
+        OR (scope_type = 'continuity' AND continuity_id IS NOT NULL)
+      );
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'fk_canon_proposals_scope_continuity'
+  ) THEN
+    ALTER TABLE canon_proposals
+      ADD CONSTRAINT fk_canon_proposals_scope_continuity
+      FOREIGN KEY (world_id, continuity_id)
+      REFERENCES narrative_continuities (world_id, id) ON DELETE RESTRICT;
+  END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS memory_inheritances (
+  id TEXT PRIMARY KEY NOT NULL,
+  source_continuity_id TEXT NOT NULL REFERENCES narrative_continuities(id) ON DELETE RESTRICT,
+  target_continuity_id TEXT NOT NULL REFERENCES narrative_continuities(id) ON DELETE RESTRICT,
+  source_memory_id TEXT,
+  source_canon_record_id TEXT,
+  source_type TEXT NOT NULL CHECK (
+    source_type IN ('individual_memory', 'collective_memory', 'canon_event')
+  ),
+  inherited_snapshot_json JSONB NOT NULL,
+  selected_by TEXT NOT NULL,
+  selected_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK (source_continuity_id <> target_continuity_id),
+  CHECK (
+    (source_type = 'canon_event' AND source_canon_record_id IS NOT NULL AND source_memory_id IS NULL)
+    OR (source_type <> 'canon_event' AND source_memory_id IS NOT NULL AND source_canon_record_id IS NULL)
+  )
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_memory_inheritances_memory
+  ON memory_inheritances (
+    target_continuity_id, source_continuity_id, source_type, source_memory_id
+  )
+  WHERE source_memory_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_memory_inheritances_canon
+  ON memory_inheritances (
+    target_continuity_id, source_continuity_id, source_type, source_canon_record_id
+  )
+  WHERE source_canon_record_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_memory_inheritances_target
+  ON memory_inheritances (target_continuity_id, created_at, id);
+
+CREATE INDEX IF NOT EXISTS idx_memory_inheritances_source
+  ON memory_inheritances (source_continuity_id, source_type, created_at, id);
+
+CREATE OR REPLACE FUNCTION validate_inheritance_same_world()
+RETURNS trigger AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM narrative_continuities s
+    JOIN narrative_continuities t ON t.id = NEW.target_continuity_id
+    WHERE s.id = NEW.source_continuity_id AND s.world_id = t.world_id
+  ) THEN
+    RAISE EXCEPTION 'inheritance source and target must belong to the same world';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_memory_inheritances_same_world ON memory_inheritances;
+CREATE TRIGGER trg_memory_inheritances_same_world
+BEFORE INSERT ON memory_inheritances
+FOR EACH ROW EXECUTE FUNCTION validate_inheritance_same_world();
+
+CREATE OR REPLACE FUNCTION prevent_inheritance_mutation()
+RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'memory inheritance snapshots are immutable';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_memory_inheritances_immutable_update ON memory_inheritances;
+CREATE TRIGGER trg_memory_inheritances_immutable_update
+BEFORE UPDATE ON memory_inheritances
+FOR EACH ROW EXECUTE FUNCTION prevent_inheritance_mutation();
+
+DROP TRIGGER IF EXISTS trg_memory_inheritances_immutable_delete ON memory_inheritances;
+CREATE TRIGGER trg_memory_inheritances_immutable_delete
+BEFORE DELETE ON memory_inheritances
+FOR EACH ROW EXECUTE FUNCTION prevent_inheritance_mutation();
+
+CREATE TABLE IF NOT EXISTS continuity_migration_review (
+  id TEXT PRIMARY KEY NOT NULL,
+  world_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  indicator TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  resolved BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_continuity_migration_review_conversation
+  ON continuity_migration_review (conversation_id, resolved);
+
+INSERT INTO continuity_migration_review (id, world_id, conversation_id, indicator, detail, resolved, created_at)
+SELECT
+  substr(m, 1, 8) || '-' || substr(m, 9, 4) || '-4' || substr(m, 14, 3) ||
+    '-8' || substr(m, 18, 3) || '-' || substr(m, 21, 12),
+  c.world_id,
+  c.id,
+  'continuity_hint',
+  'Pre-existing conversation contains continuity-related hints in its metadata or title. It was associated with the main continuity; review it manually to decide whether it belongs to an alternate or experimental continuity.',
+  FALSE,
+  to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+FROM conversations c
+CROSS JOIN LATERAL (SELECT md5('continuity-review:' || c.id) AS m) AS seed
+WHERE lower(c.metadata_json::text) LIKE '%alternate%'
+  OR lower(c.metadata_json::text) LIKE '%experimental%'
+  OR lower(c.metadata_json::text) LIKE '%continuity%'
+  OR lower(c.metadata_json::text) LIKE '%timeline%'
+  OR lower(c.metadata_json::text) LIKE '%branch%'
+  OR lower(c.metadata_json::text) LIKE '%fork%'
+  OR lower(c.title) LIKE '%alternate%'
+  OR lower(c.title) LIKE '%experimental%'
+  OR lower(c.title) LIKE '%timeline%'
+  OR lower(c.title) LIKE '%fork%';
+`,
+  },
 ];
 
 export interface PostgresMigrationRow {

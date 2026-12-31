@@ -103,8 +103,12 @@ No shape includes the API key.
 
 ## Reply generation and streaming
 
-- `POST /api/v1/conversations/:id/replies`: builds the layered narrative prompt (`layers A-H`) and
-  requests a non-streaming completion.
+- `POST /api/v1/conversations/:id/replies`: builds the layered narrative prompt (`layers A-J`:
+  character identity, universe, world, continuity, canon, story & scene, relationships, inherited
+  memory, local & shared memory, recent history) and requests a non-streaming completion. The
+  prompt budget uses the provider's `contextWindow` (default 8192) and respects the active
+  continuity's memory/canon policies; pending canon proposals and memories of other continuities
+  are never sent.
 - `POST /api/v1/conversations/:id/replies/stream`: opens a `text/event-stream` SSE response, sends
   `stream: true` when `capabilities.streaming` is enabled (and falls back cleanly to non-streaming
   JSON without fabricating deltas when upstream returns JSON or rejects `stream: true` with HTTP

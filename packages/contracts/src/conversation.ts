@@ -15,6 +15,12 @@
 } from "@narrative/domain/values";
 import { z } from "zod";
 import {
+  canonScopeSchema,
+  memoryPolicySchema,
+  memoryScopeSchema,
+  sharingJustificationSchema,
+} from "./continuity.js";
+import {
   createPaginatedResponseSchema,
   descriptionSchema,
   entityIdSchema,
@@ -65,6 +71,7 @@ const canonSummarySchema = z.string().trim().min(1).max(MAX_CANON_SUMMARY_LENGTH
 export const conversationSchema = z.strictObject({
   id: entityIdSchema,
   worldId: entityIdSchema,
+  continuityId: entityIdSchema,
   characterId: entityIdSchema,
   storyId: entityIdSchema.nullable(),
   title: conversationTitleSchema,
@@ -82,6 +89,7 @@ export type ConversationDto = z.infer<typeof conversationSchema>;
 export const createConversationRequestSchema = z.strictObject({
   id: entityIdSchema.optional(),
   worldId: entityIdSchema,
+  continuityId: entityIdSchema.optional(),
   characterId: entityIdSchema,
   storyId: entityIdSchema.nullable().optional(),
   title: conversationTitleSchema,
@@ -109,6 +117,7 @@ export type UpdateConversationRequest = z.infer<typeof updateConversationRequest
 
 export const conversationListQuerySchema = paginationQuerySchema.extend({
   worldId: entityIdSchema.optional(),
+  continuityId: entityIdSchema.optional(),
   characterId: entityIdSchema.optional(),
   status: conversationStatusSchema.optional(),
   includeArchived: z
@@ -188,6 +197,8 @@ export const canonProposalSchema = z.strictObject({
   id: entityIdSchema,
   conversationId: entityIdSchema,
   worldId: entityIdSchema,
+  originContinuityId: entityIdSchema,
+  scope: canonScopeSchema,
   messageId: entityIdSchema,
   summary: canonSummarySchema,
   changes: z.array(canonChangeSchema).min(1).max(MAX_CANON_PROPOSAL_CHANGES),
@@ -287,11 +298,12 @@ export const cancelGenerationResponseSchema = z.strictObject({
 });
 export type CancelGenerationResponse = z.infer<typeof cancelGenerationResponseSchema>;
 
-export const narrativeMemorySchema = z.strictObject({
+export const narrativeMemoryRecordSchema = z.strictObject({
   id: entityIdSchema,
   conversationId: entityIdSchema,
   conversationTitle: z.string().min(1),
   worldId: entityIdSchema,
+  continuityId: entityIdSchema,
   characterId: entityIdSchema,
   kind: memoryKindSchema,
   content: z.string().min(1).max(MAX_MEMORY_CONTENT_LENGTH),
@@ -299,17 +311,99 @@ export const narrativeMemorySchema = z.strictObject({
   coveredFromSequence: z.number().int().min(1),
   coveredToSequence: z.number().int().min(1),
   messageCount: z.number().int().min(1),
+  scope: memoryScopeSchema,
+  shared: z.boolean(),
+  sharedAt: timestampSchema.nullable(),
+  sharingJustification: sharingJustificationSchema,
+  experiencedByCharacterId: entityIdSchema,
+  rememberedByCharacterId: entityIdSchema,
+  metadata: jsonObjectSchema,
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   version: versionSchema,
-  source: z.enum(["current", "other_conversation"]),
   nonCanon: z.literal(true),
+});
+
+export type NarrativeMemoryRecordDto = z.infer<typeof narrativeMemoryRecordSchema>;
+
+export const narrativeMemorySchema = narrativeMemoryRecordSchema.extend({
+  source: z.enum(["current", "other_conversation", "collective", "inherited"]),
+  accessedByCharacterId: entityIdSchema.nullable(),
 });
 
 export type NarrativeMemoryDto = z.infer<typeof narrativeMemorySchema>;
 
+export const narrativeMemoryListResponseSchema = createPaginatedResponseSchema(
+  narrativeMemoryRecordSchema,
+);
+export type NarrativeMemoryListResponse = z.infer<typeof narrativeMemoryListResponseSchema>;
+
+export const memoryLayerSchema = z.strictObject({
+  currentSummary: narrativeMemorySchema.nullable(),
+  retrieved: z.array(narrativeMemorySchema),
+  collective: z.array(narrativeMemorySchema),
+  policy: z.string(),
+  policies: memoryPolicySchema,
+  individualMemoryEnabled: z.boolean(),
+  collectiveMemoryEnabled: z.boolean(),
+  crossConversationRetrievalEnabled: z.boolean(),
+});
+
+export const canonLayerSchema = z.strictObject({
+  worldDescription: z.string(),
+  characterDescription: z.string(),
+  characterStatus: z.string().nullable(),
+  storyDescription: z.string().nullable(),
+  confirmedProposals: z.array(
+    z.strictObject({
+      id: entityIdSchema,
+      summary: z.string(),
+      changes: z.array(canonChangeSchema),
+      resolvedAt: timestampSchema,
+      scope: canonScopeSchema,
+      originContinuityId: entityIdSchema,
+    }),
+  ),
+  inheritedCanon: z.array(
+    z.strictObject({
+      inheritanceId: entityIdSchema,
+      sourceContinuityId: entityIdSchema,
+      sourceCanonRecordId: entityIdSchema.nullable(),
+      snapshot: jsonObjectSchema,
+      selectedAt: timestampSchema,
+    }),
+  ),
+});
+
+export const storySceneLayerSchema = z.strictObject({
+  conversationTitle: z.string(),
+  scene: z.string(),
+  story: z
+    .strictObject({
+      id: entityIdSchema,
+      name: z.string(),
+      description: z.string(),
+      status: z.string(),
+    })
+    .nullable(),
+});
+
+export const inheritedMemoryLayerSchema = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      inheritanceId: entityIdSchema,
+      sourceContinuityId: entityIdSchema,
+      sourceMemoryId: entityIdSchema.nullable(),
+      sourceType: z.string(),
+      snapshot: jsonObjectSchema,
+      selectedAt: timestampSchema,
+    }),
+  ),
+});
+
 export const narrativeContextSchema = z.strictObject({
   conversationId: entityIdSchema,
+  continuityId: entityIdSchema,
   generatedAt: timestampSchema,
   layers: z.strictObject({
     characterIdentity: z.strictObject({
@@ -331,32 +425,25 @@ export const narrativeContextSchema = z.strictObject({
       canonVersion: z.number().int().min(1),
       worldConfiguration: jsonObjectSchema,
     }),
-    confirmedCanon: z.strictObject({
-      worldDescription: z.string(),
-      characterDescription: z.string(),
-      characterStatus: z.string().nullable(),
-      storyDescription: z.string().nullable(),
-      confirmedProposals: z.array(
-        z.strictObject({
-          id: entityIdSchema,
-          summary: z.string(),
-          changes: z.array(canonChangeSchema),
-          resolvedAt: timestampSchema,
-        }),
-      ),
+    continuity: z.strictObject({
+      id: entityIdSchema,
+      worldId: entityIdSchema,
+      name: z.string(),
+      description: z.string(),
+      type: z.string(),
+      status: z.string(),
+      parentContinuityId: entityIdSchema.nullable(),
+      inheritanceMode: z.string(),
+      memoryPolicy: memoryPolicySchema,
+      canonPolicy: z.strictObject({
+        inheritWorldCanon: z.boolean(),
+        allowContinuityCanon: z.boolean(),
+      }),
     }),
-    currentStoryScene: z.strictObject({
-      conversationTitle: z.string(),
-      scene: z.string(),
-      story: z
-        .strictObject({
-          id: entityIdSchema,
-          name: z.string(),
-          description: z.string(),
-          status: z.string(),
-        })
-        .nullable(),
-    }),
+    canon: canonLayerSchema,
+    confirmedCanon: canonLayerSchema,
+    storyScene: storySceneLayerSchema,
+    currentStoryScene: storySceneLayerSchema,
     relevantRelationships: z.array(
       z.strictObject({
         id: entityIdSchema,
@@ -369,11 +456,9 @@ export const narrativeContextSchema = z.strictObject({
         attributes: jsonObjectSchema,
       }),
     ),
-    narrativeMemory: z.strictObject({
-      currentSummary: narrativeMemorySchema.nullable(),
-      retrieved: z.array(narrativeMemorySchema),
-      policy: z.string(),
-    }),
+    inheritedMemory: inheritedMemoryLayerSchema,
+    localAndSharedMemory: memoryLayerSchema,
+    narrativeMemory: memoryLayerSchema,
     recentHistory: z.array(messageSchema),
   }),
   budget: z.strictObject({

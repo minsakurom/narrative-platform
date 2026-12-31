@@ -1,18 +1,21 @@
 ﻿import { type Clock, readClock, systemClock } from "./clock.js";
 import { DomainError } from "./errors.js";
 import { assertEntityId, generateEntityId } from "./ids.js";
+import { normalizeJsonObject, type JsonObject } from "./json.js";
 import {
   GENERATION_STATUSES,
   MAX_MEMORY_CONTENT_LENGTH,
   MAX_MEMORY_KEYWORD_LENGTH,
   MAX_MEMORY_KEYWORDS,
   MEMORY_KINDS,
+  MEMORY_SCOPES,
   type AiProviderTypeValue,
   type GenerationStatus,
   type MemoryKind,
+  type MemoryScope,
 } from "./values.js";
 
-export type { GenerationStatus, MemoryKind };
+export type { GenerationStatus, MemoryKind, MemoryScope };
 export type AiGenerationTransport = "stream" | "non_stream";
 
 export interface AiGeneration {
@@ -209,6 +212,7 @@ export interface NarrativeMemory {
   readonly id: string;
   readonly conversationId: string;
   readonly worldId: string;
+  readonly continuityId: string;
   readonly characterId: string;
   readonly kind: MemoryKind;
   readonly content: string;
@@ -216,6 +220,15 @@ export interface NarrativeMemory {
   readonly coveredFromSequence: number;
   readonly coveredToSequence: number;
   readonly messageCount: number;
+  /** Modality of the memory: private to a character or explicitly shareable within a continuity. */
+  readonly scope: MemoryScope;
+  readonly shared: boolean;
+  readonly sharedAt: string | null;
+  readonly sharingJustification: string | null;
+  /** Provenance: who lived the remembered events and who keeps/recalls this record. */
+  readonly experiencedByCharacterId: string;
+  readonly rememberedByCharacterId: string;
+  readonly metadata: JsonObject;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly version: number;
@@ -225,6 +238,7 @@ export interface CreateNarrativeMemoryInput {
   readonly id?: string;
   readonly conversationId: string;
   readonly worldId: string;
+  readonly continuityId?: string;
   readonly characterId: string;
   readonly kind?: MemoryKind;
   readonly content: string;
@@ -232,6 +246,13 @@ export interface CreateNarrativeMemoryInput {
   readonly coveredFromSequence: number;
   readonly coveredToSequence: number;
   readonly messageCount: number;
+  readonly scope?: MemoryScope;
+  readonly shared?: boolean;
+  readonly sharedAt?: string | null;
+  readonly sharingJustification?: string | null;
+  readonly experiencedByCharacterId?: string;
+  readonly rememberedByCharacterId?: string;
+  readonly metadata?: JsonObject;
 }
 
 export interface UpdateNarrativeMemoryInput {
@@ -240,6 +261,62 @@ export interface UpdateNarrativeMemoryInput {
   readonly coveredFromSequence: number;
   readonly coveredToSequence: number;
   readonly messageCount: number;
+  readonly scope?: MemoryScope;
+  readonly shared?: boolean;
+  readonly sharedAt?: string | null;
+  readonly sharingJustification?: string | null;
+  readonly experiencedByCharacterId?: string;
+  readonly rememberedByCharacterId?: string;
+  readonly metadata?: JsonObject;
+}
+
+export const MAX_SHARING_JUSTIFICATION_LENGTH = 1_000;
+
+function normalizeMemoryScope(value: unknown): MemoryScope {
+  if (typeof value === "string" && (MEMORY_SCOPES as readonly string[]).includes(value)) {
+    return value as MemoryScope;
+  }
+  throw validation(`scope must be one of: ${MEMORY_SCOPES.join(", ")}`, "scope");
+}
+
+function normalizeOptionalJustification(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw validation("sharingJustification must be a string or null", "sharingJustification");
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > MAX_SHARING_JUSTIFICATION_LENGTH) {
+    throw validation(
+      `sharingJustification must be at most ${MAX_SHARING_JUSTIFICATION_LENGTH} characters`,
+      "sharingJustification",
+    );
+  }
+  return trimmed;
+}
+
+function normalizeSharingState(input: { readonly scope?: unknown; readonly shared?: unknown }): {
+  scope: MemoryScope;
+  shared: boolean;
+} {
+  if (input.scope === undefined) {
+    if (input.shared === true) return { scope: "collective", shared: true };
+    return { scope: "individual", shared: false };
+  }
+  const scope = normalizeMemoryScope(input.scope);
+  if (scope === "individual") {
+    if (input.shared === true) {
+      throw validation(
+        "An individual memory cannot be marked as shared; use collective scope explicitly",
+        "shared",
+      );
+    }
+    return { scope: "individual", shared: false };
+  }
+  if (input.shared === false) {
+    throw validation("A collective memory must be explicitly shareable (shared=true)", "shared");
+  }
+  return { scope: "collective", shared: true };
 }
 
 function normalizeMemoryContent(value: unknown): string {
@@ -315,15 +392,37 @@ export function createNarrativeMemory(
     input.messageCount,
   );
   const now = readClock(clock);
+  const characterId = assertEntityId(input.characterId, "characterId");
+  const sharing = normalizeSharingState({ scope: input.scope, shared: input.shared });
+  const experiencedByCharacterId =
+    input.experiencedByCharacterId === undefined
+      ? characterId
+      : assertEntityId(input.experiencedByCharacterId, "experiencedByCharacterId");
+  const rememberedByCharacterId =
+    input.rememberedByCharacterId === undefined
+      ? characterId
+      : assertEntityId(input.rememberedByCharacterId, "rememberedByCharacterId");
+  const sharedAt = input.sharedAt !== undefined ? input.sharedAt : sharing.shared ? now : null;
   return {
     id: input.id === undefined ? generateEntityId() : assertEntityId(input.id, "id"),
     conversationId: assertEntityId(input.conversationId, "conversationId"),
     worldId: assertEntityId(input.worldId, "worldId"),
-    characterId: assertEntityId(input.characterId, "characterId"),
+    continuityId:
+      input.continuityId === undefined
+        ? generateEntityId()
+        : assertEntityId(input.continuityId, "continuityId"),
+    characterId,
     kind,
     content: normalizeMemoryContent(input.content),
     keywords: normalizeKeywords(input.keywords),
     ...range,
+    scope: sharing.scope,
+    shared: sharing.shared,
+    sharedAt,
+    sharingJustification: normalizeOptionalJustification(input.sharingJustification),
+    experiencedByCharacterId,
+    rememberedByCharacterId,
+    metadata: normalizeJsonObject(input.metadata, "metadata"),
     createdAt: now,
     updatedAt: now,
     version: 1,
@@ -340,12 +439,45 @@ export function updateNarrativeMemory(
     input.coveredToSequence,
     input.messageCount,
   );
+  const nextSharing =
+    input.scope !== undefined || input.shared !== undefined
+      ? normalizeSharingState({
+          scope: input.scope ?? (input.shared === true ? "collective" : current.scope),
+          shared: input.shared ?? current.shared,
+        })
+      : { scope: current.scope, shared: current.shared };
+  const now = readClock(clock);
+  const sharedAt =
+    input.sharedAt !== undefined
+      ? input.sharedAt
+      : nextSharing.shared
+        ? (current.sharedAt ?? now)
+        : null;
   return {
     ...current,
     content: normalizeMemoryContent(input.content),
     keywords: normalizeKeywords(input.keywords),
     ...range,
-    updatedAt: readClock(clock),
+    scope: nextSharing.scope,
+    shared: nextSharing.shared,
+    sharedAt,
+    sharingJustification:
+      input.sharingJustification !== undefined
+        ? normalizeOptionalJustification(input.sharingJustification)
+        : current.sharingJustification,
+    experiencedByCharacterId:
+      input.experiencedByCharacterId !== undefined
+        ? assertEntityId(input.experiencedByCharacterId, "experiencedByCharacterId")
+        : current.experiencedByCharacterId,
+    rememberedByCharacterId:
+      input.rememberedByCharacterId !== undefined
+        ? assertEntityId(input.rememberedByCharacterId, "rememberedByCharacterId")
+        : current.rememberedByCharacterId,
+    metadata:
+      input.metadata !== undefined
+        ? normalizeJsonObject(input.metadata, "metadata")
+        : current.metadata,
+    updatedAt: now,
     version: current.version + 1,
   };
 }

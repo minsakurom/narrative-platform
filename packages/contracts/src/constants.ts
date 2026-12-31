@@ -15,6 +15,8 @@ export const API_ROUTES = {
   sessions: `${API_PREFIX}/sessions`,
   events: `${API_PREFIX}/events`,
   conversations: `${API_PREFIX}/conversations`,
+  continuities: `${API_PREFIX}/continuities`,
+  memories: `${API_PREFIX}/memories`,
   canonProposals: `${API_PREFIX}/canon-proposals`,
   aiStatus: `${API_PREFIX}/ai/status`,
   aiProviders: `${API_PREFIX}/ai/providers`,

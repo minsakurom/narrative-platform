@@ -1,12 +1,17 @@
 import type { NarrativeContextDto, NarrativeMemoryDto } from "@narrative/contracts";
 import {
+  assertContinuityActive,
   assertConversationActive,
+  DomainError,
   type AiProviderCapabilities,
   type AiProviderType,
+  type CanonProposal,
   type Character,
   type Conversation,
   type JsonObject,
+  type MemoryInheritance,
   type Message,
+  type NarrativeContinuity,
   type NarrativeMemory,
   type Story,
   type Universe,
@@ -16,7 +21,7 @@ import type { NarrativeStorage } from "@narrative/storage";
 import type { AiReplyContext } from "./ai.js";
 
 export const NARRATIVE_MEMORY_POLICY =
-  "Conversation summaries are non-canon narrative memory. Only confirmed canon proposals (and the world, character and story canon they update) count as canon. Pending proposals are never treated as canon. Retrieval is deterministic and lexical over the same world and character, excluding archived conversations.";
+  "Conversation summaries are non-canon narrative memory. Only confirmed canon proposals (and the world, character and story canon they update) count as canon. Pending proposals are never treated as canon. Retrieval is deterministic and lexical, isolated by world and continuity, and excludes archived conversations. Individual memories stay scoped to their character; collective memories are only retrieved when explicitly shared; inherited memories are immutable snapshots with preserved provenance.";
 
 const DEFAULT_CONTEXT_WINDOW = 8192;
 const DEFAULT_RECENT_MESSAGE_LIMIT = 40;
@@ -24,6 +29,8 @@ const MAX_RECENT_MESSAGE_LIMIT = 60;
 const MAX_MEMORY_CONTENT_CHARS = 6000;
 const MAX_KEYWORDS = 32;
 const MAX_RETRIEVED_MEMORIES = 3;
+const MAX_RETRIEVED_COLLECTIVE_MEMORIES = 3;
+const MAX_INHERITANCES_LOADED = 100;
 const MAX_MESSAGES_LOADED = 5000;
 const STOP_WORDS = new Set([
   "the",
@@ -290,6 +297,7 @@ function selectRecentWindow(
 async function loadActiveConversations(
   storage: NarrativeStorage,
   worldId: string,
+  continuityId: string,
   characterId: string,
 ): Promise<Conversation[]> {
   const active: Conversation[] = [];
@@ -298,6 +306,7 @@ async function loadActiveConversations(
     const page = unwrap(
       await storage.repositories.conversations.list({
         worldId,
+        continuityId,
         characterId,
         includeArchived: false,
         limit: 100,
@@ -305,7 +314,13 @@ async function loadActiveConversations(
       }),
     );
     for (const conversation of page.items) {
-      if (conversation.status === "active" && conversation.archivedAt === null) {
+      if (
+        conversation.status === "active" &&
+        conversation.archivedAt === null &&
+        conversation.worldId === worldId &&
+        conversation.continuityId === continuityId &&
+        conversation.characterId === characterId
+      ) {
         active.push(conversation);
       }
     }
@@ -350,6 +365,63 @@ export interface BuiltNarrativeContext {
   readonly recentMessages: readonly Message[];
 }
 
+async function listAllMemories(
+  storage: NarrativeStorage,
+  query: Parameters<NarrativeStorage["repositories"]["memories"]["list"]>[0],
+): Promise<NarrativeMemory[]> {
+  const collected: NarrativeMemory[] = [];
+  let offset = 0;
+  for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+    const page = unwrap(await storage.repositories.memories.list({ ...query, limit: 100, offset }));
+    collected.push(...page.items);
+    offset += page.items.length;
+    if (page.items.length === 0 || offset >= page.total) break;
+  }
+  return collected;
+}
+
+async function loadInheritances(
+  storage: NarrativeStorage,
+  targetContinuityId: string,
+): Promise<MemoryInheritance[]> {
+  const collected: MemoryInheritance[] = [];
+  let offset = 0;
+  for (
+    let pageIndex = 0;
+    pageIndex < 10 && collected.length < MAX_INHERITANCES_LOADED;
+    pageIndex += 1
+  ) {
+    const page = unwrap(
+      await storage.repositories.memoryInheritances.listByTarget({
+        targetContinuityId,
+        limit: 100,
+        offset,
+      }),
+    );
+    collected.push(...page.items);
+    offset += page.items.length;
+    if (page.items.length === 0 || offset >= page.total) break;
+  }
+  return collected.slice(0, MAX_INHERITANCES_LOADED);
+}
+
+async function loadConfirmedProposals(
+  storage: NarrativeStorage,
+  query: Parameters<NarrativeStorage["repositories"]["canonProposals"]["list"]>[0],
+): Promise<CanonProposal[]> {
+  const collected: CanonProposal[] = [];
+  let offset = 0;
+  for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+    const page = unwrap(
+      await storage.repositories.canonProposals.list({ ...query, limit: 100, offset }),
+    );
+    collected.push(...page.items);
+    offset += page.items.length;
+    if (page.items.length === 0 || offset >= page.total) break;
+  }
+  return collected;
+}
+
 export async function buildNarrativeContext(
   storage: NarrativeStorage,
   conversationId: string,
@@ -358,6 +430,29 @@ export async function buildNarrativeContext(
   const repositories = storage.repositories;
   const conversation = unwrap(await repositories.conversations.getById(conversationId));
   assertConversationActive(conversation);
+
+  const continuityValue: NarrativeContinuity = unwrap(
+    await repositories.continuities.getById(conversation.continuityId),
+  );
+  if (continuityValue.worldId !== conversation.worldId) {
+    throw new DomainError(
+      "INVALID_REFERENCE",
+      "Conversation continuity must belong to the conversation world",
+      {
+        details: {
+          conversationId,
+          continuityId: continuityValue.id,
+          worldId: conversation.worldId,
+          continuityWorldId: continuityValue.worldId,
+        },
+      },
+    );
+  }
+  assertContinuityActive(continuityValue, "build narrative context");
+  const memoryPolicy = continuityValue.memoryPolicy;
+  const individualMemoryEnabled = memoryPolicy.individualMemory;
+  const collectiveMemoryEnabled = memoryPolicy.collectiveMemory;
+  const crossConversationRetrievalEnabled = memoryPolicy.crossConversationRetrieval;
 
   const [world, character] = await Promise.all([
     repositories.worlds.getById(conversation.worldId),
@@ -381,7 +476,7 @@ export async function buildNarrativeContext(
 
   const firstRecentSequence = recent[0]?.sequence ?? null;
   let currentSummary: NarrativeMemory | null =
-    older.length > 0
+    individualMemoryEnabled && older.length > 0
       ? unwrap(
           await repositories.memories.getByConversation(conversationId, "conversation_summary"),
         )
@@ -393,7 +488,7 @@ export async function buildNarrativeContext(
   ) {
     currentSummary = null;
   }
-  if (older.length > 0 && options.persistSummary !== false) {
+  if (individualMemoryEnabled && older.length > 0 && options.persistSummary !== false) {
     const extract = buildExtractiveSummary(older);
     if (extract !== null) {
       const fromSequence = older[0]!.sequence;
@@ -410,6 +505,7 @@ export async function buildNarrativeContext(
           await repositories.memories.upsertByConversation({
             conversationId,
             worldId: conversation.worldId,
+            continuityId: conversation.continuityId,
             characterId: conversation.characterId,
             kind: "conversation_summary",
             content: extract.content,
@@ -417,65 +513,75 @@ export async function buildNarrativeContext(
             coveredFromSequence: fromSequence,
             coveredToSequence: toSequence,
             messageCount: extract.messageCount,
+            scope: "individual",
+            shared: false,
           }),
         );
       }
     }
   }
 
-  // Retrieve relevant non-canon memories from other ACTIVE conversations of the
-  // same world and character. Archived conversations and other characters/worlds
-  // are excluded by construction.
-  const activeConversations = await loadActiveConversations(
-    storage,
-    conversation.worldId,
-    conversation.characterId,
-  );
+  // Individual memories are retrieved only from ACTIVE conversations of the
+  // same world, continuity and character. Archived conversations, other
+  // characters, other continuities and other worlds are excluded by construction.
+  const activeConversations =
+    individualMemoryEnabled && crossConversationRetrievalEnabled
+      ? await loadActiveConversations(
+          storage,
+          conversation.worldId,
+          conversation.continuityId,
+          conversation.characterId,
+        )
+      : [];
   const activeConversationIds = new Set(activeConversations.map((entry) => entry.id));
-  let memoryPage = unwrap(
-    await repositories.memories.list({
+  let allIndividualMemories: NarrativeMemory[] = [];
+  if (individualMemoryEnabled && crossConversationRetrievalEnabled) {
+    allIndividualMemories = await listAllMemories(storage, {
       worldId: conversation.worldId,
+      continuityId: conversation.continuityId,
       characterId: conversation.characterId,
       kind: "conversation_summary",
-      limit: 100,
-      offset: 0,
-    }),
-  );
-  if (options.persistSummary !== false) {
-    const storedByConversation = new Map(
-      memoryPage.items.map((memory) => [memory.conversationId, memory]),
-    );
-    let updatedAnyOther = false;
-    for (const otherConv of activeConversations.slice(0, 20)) {
-      if (otherConv.id === conversation.id) continue;
-      const existing = storedByConversation.get(otherConv.id);
-      if (existing === undefined || existing.updatedAt < otherConv.modifiedAt) {
-        const created = await createConversationSummaryIfNeeded(storage, otherConv);
-        if (created !== null) updatedAnyOther = true;
+      scope: "individual",
+    });
+    if (options.persistSummary !== false) {
+      const storedByConversation = new Map(
+        allIndividualMemories
+          .filter((memory) => memory.scope === "individual")
+          .map((memory) => [memory.conversationId, memory]),
+      );
+      let updatedAnyOther = false;
+      for (const otherConv of activeConversations.slice(0, 20)) {
+        if (otherConv.id === conversation.id) continue;
+        const existing = storedByConversation.get(otherConv.id);
+        if (existing === undefined || existing.updatedAt < otherConv.modifiedAt) {
+          const created = await createConversationSummaryIfNeeded(storage, otherConv);
+          if (created !== null) updatedAnyOther = true;
+        }
       }
-    }
-    if (updatedAnyOther) {
-      memoryPage = unwrap(
-        await repositories.memories.list({
+      if (updatedAnyOther) {
+        allIndividualMemories = await listAllMemories(storage, {
           worldId: conversation.worldId,
+          continuityId: conversation.continuityId,
           characterId: conversation.characterId,
           kind: "conversation_summary",
-          limit: 100,
-          offset: 0,
-        }),
-      );
+          scope: "individual",
+        });
+      }
     }
   }
   const conversationTitles = new Map<string, string>(
     activeConversations.map((entry) => [entry.id, entry.title]),
   );
   conversationTitles.set(conversation.id, conversation.title);
-  const otherMemories = memoryPage.items.filter(
+  const otherMemories = allIndividualMemories.filter(
     (memory) =>
       memory.conversationId !== conversation.id &&
       activeConversationIds.has(memory.conversationId) &&
       memory.worldId === conversation.worldId &&
-      memory.characterId === conversation.characterId,
+      memory.continuityId === conversation.continuityId &&
+      memory.characterId === conversation.characterId &&
+      memory.scope === "individual" &&
+      !memory.shared,
   );
   const missingTitleIds = otherMemories
     .map((memory) => memory.conversationId)
@@ -503,14 +609,85 @@ export async function buildNarrativeContext(
     )
     .slice(0, MAX_RETRIEVED_MEMORIES);
 
+  // Collective memories: explicitly shared memories (`scope=collective`,
+  // `shared=true`) inside the same world and continuity. Accessed by the
+  // current character while preserving who experienced and who remembers.
+  const rankedCollective: NarrativeMemory[] = [];
+  if (collectiveMemoryEnabled) {
+    const sharedCollective = await listAllMemories(storage, {
+      worldId: conversation.worldId,
+      continuityId: conversation.continuityId,
+      scope: "collective",
+      shared: true,
+    });
+    const candidates = sharedCollective
+      .filter(
+        (memory) =>
+          memory.scope === "collective" &&
+          memory.shared &&
+          memory.worldId === conversation.worldId &&
+          memory.continuityId === conversation.continuityId &&
+          memory.conversationId !== conversation.id,
+      )
+      .map((memory) => ({ memory, score: scoreMemoryRelevance(memory, queryTokens) }))
+      .filter((entry) => entry.score > 0)
+      .sort(
+        (left, right) =>
+          right.score - left.score ||
+          right.memory.updatedAt.localeCompare(left.memory.updatedAt) ||
+          left.memory.id.localeCompare(right.memory.id),
+      );
+    for (const candidate of candidates) {
+      if (rankedCollective.length >= MAX_RETRIEVED_COLLECTIVE_MEMORIES) break;
+      const origin = await repositories.conversations.getById(candidate.memory.conversationId);
+      if (!origin.ok) continue;
+      if (
+        origin.value.status !== "active" ||
+        origin.value.archivedAt !== null ||
+        origin.value.worldId !== conversation.worldId ||
+        origin.value.continuityId !== conversation.continuityId
+      ) {
+        continue;
+      }
+      conversationTitles.set(origin.value.id, origin.value.title);
+      rankedCollective.push(candidate.memory);
+    }
+  }
+
+  // Inherited memory snapshots: immutable, explicitly selected snapshots that
+  // keep their source continuity and provenance. They never become canon by
+  // themselves.
+  const inheritances = await loadInheritances(storage, continuityValue.id);
+  const inheritedMemoryItems = inheritances
+    .filter((inheritance) => inheritance.sourceType !== "canon_event")
+    .map((inheritance) => ({
+      inheritanceId: inheritance.id,
+      sourceContinuityId: inheritance.sourceContinuityId,
+      sourceMemoryId: inheritance.sourceMemoryId,
+      sourceType: inheritance.sourceType,
+      snapshot: inheritance.inheritedSnapshot,
+      selectedAt: inheritance.selectedAt,
+    }));
+  const inheritedCanonItems = inheritances
+    .filter((inheritance) => inheritance.sourceType === "canon_event")
+    .map((inheritance) => ({
+      inheritanceId: inheritance.id,
+      sourceContinuityId: inheritance.sourceContinuityId,
+      sourceCanonRecordId: inheritance.sourceCanonRecordId,
+      snapshot: inheritance.inheritedSnapshot,
+      selectedAt: inheritance.selectedAt,
+    }));
+
   const toMemoryDto = (
     memory: NarrativeMemory,
-    source: "current" | "other_conversation",
+    source: "current" | "other_conversation" | "collective",
+    accessedByCharacterId: string,
   ): NarrativeMemoryDto => ({
     id: memory.id,
     conversationId: memory.conversationId,
     conversationTitle: conversationTitles.get(memory.conversationId) ?? conversation.title,
     worldId: memory.worldId,
+    continuityId: memory.continuityId,
     characterId: memory.characterId,
     kind: memory.kind,
     content: memory.content,
@@ -518,37 +695,86 @@ export async function buildNarrativeContext(
     coveredFromSequence: memory.coveredFromSequence,
     coveredToSequence: memory.coveredToSequence,
     messageCount: memory.messageCount,
+    scope: memory.scope,
+    shared: memory.shared,
+    sharedAt: memory.sharedAt,
+    sharingJustification: memory.sharingJustification,
+    experiencedByCharacterId: memory.experiencedByCharacterId,
+    rememberedByCharacterId: memory.rememberedByCharacterId,
+    metadata: memory.metadata,
     createdAt: memory.createdAt,
     updatedAt: memory.updatedAt,
     version: memory.version,
     source,
+    accessedByCharacterId,
     nonCanon: true,
   });
   const retrievedMemories: NarrativeMemoryDto[] = [
-    ...(currentSummary !== null ? [toMemoryDto(currentSummary, "current")] : []),
-    ...rankedOthers.map((entry) => toMemoryDto(entry.memory, "other_conversation")),
+    ...(currentSummary !== null
+      ? [toMemoryDto(currentSummary, "current", conversation.characterId)]
+      : []),
+    ...rankedOthers.map((entry) =>
+      toMemoryDto(entry.memory, "other_conversation", conversation.characterId),
+    ),
   ];
-  const currentSummaryDto = currentSummary !== null ? toMemoryDto(currentSummary, "current") : null;
-
-  // Layer D: confirmed canon only. Pending and rejected proposals are excluded.
-  const confirmedPage = unwrap(
-    await repositories.canonProposals.list({
-      conversationId,
-      status: "confirmed",
-      limit: 20,
-      offset: 0,
-    }),
+  const collectiveDtos: NarrativeMemoryDto[] = rankedCollective.map((memory) =>
+    toMemoryDto(memory, "collective", conversation.characterId),
   );
-  const confirmedProposals = confirmedPage.items
-    .filter((proposal) => proposal.resolvedAt !== null)
+  const currentSummaryDto =
+    currentSummary !== null
+      ? toMemoryDto(currentSummary, "current", conversation.characterId)
+      : null;
+
+  // Layer E: confirmed canon only, split between world scope and continuity
+  // scope (plus explicitly inherited canon snapshots). Pending and rejected
+  // proposals are excluded.
+  const confirmedWorld = continuityValue.canonPolicy.inheritWorldCanon
+    ? await loadConfirmedProposals(storage, {
+        worldId: conversation.worldId,
+        scopeType: "world",
+        status: "confirmed",
+      })
+    : [];
+  const confirmedContinuity = continuityValue.canonPolicy.allowContinuityCanon
+    ? await loadConfirmedProposals(storage, {
+        worldId: conversation.worldId,
+        continuityId: continuityValue.id,
+        scopeType: "continuity",
+        status: "confirmed",
+      })
+    : [];
+  const proposalById = new Map<string, CanonProposal>();
+  for (const proposal of [...confirmedWorld, ...confirmedContinuity]) {
+    if (proposal.worldId !== conversation.worldId) continue;
+    if (proposal.status !== "confirmed" || proposal.resolvedAt === null) continue;
+    if (proposal.scope.type === "world") {
+      if (!continuityValue.canonPolicy.inheritWorldCanon) continue;
+      if (proposal.scope.worldId !== conversation.worldId) continue;
+    } else {
+      if (!continuityValue.canonPolicy.allowContinuityCanon) continue;
+      if (proposal.scope.continuityId !== continuityValue.id) continue;
+    }
+    proposalById.set(proposal.id, proposal);
+  }
+  const confirmedProposals = [...proposalById.values()]
+    .sort(
+      (left, right) =>
+        left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id),
+    )
     .map((proposal) => ({
       id: proposal.id,
       summary: proposal.summary,
       changes: [...proposal.changes],
       resolvedAt: proposal.resolvedAt as string,
+      scope: {
+        type: proposal.scope.type,
+        worldId: proposal.scope.worldId,
+        continuityId: proposal.scope.continuityId,
+      },
+      originContinuityId: proposal.originContinuityId,
     }));
 
-  // Layer F: relationships relevant to this character in this world, excluding
+  // Layer G: relationships relevant to this character in this world, excluding
   // archived relationships and endpoints that are archived.
   const relationshipPage = unwrap(
     await repositories.relationships.list({
@@ -639,14 +865,34 @@ export async function buildNarrativeContext(
     canonVersion: worldValue.canonVersion,
     worldConfiguration: toJsonObject(worldValue.worldConfiguration),
   };
-  const layerD = {
+  const layerDContinuity = {
+    id: continuityValue.id,
+    worldId: continuityValue.worldId,
+    name: continuityValue.name,
+    description: continuityValue.description,
+    type: continuityValue.type,
+    status: continuityValue.status,
+    parentContinuityId: continuityValue.parentContinuityId,
+    inheritanceMode: continuityValue.inheritanceMode,
+    memoryPolicy: {
+      individualMemory: memoryPolicy.individualMemory,
+      collectiveMemory: memoryPolicy.collectiveMemory,
+      crossConversationRetrieval: memoryPolicy.crossConversationRetrieval,
+    },
+    canonPolicy: {
+      inheritWorldCanon: continuityValue.canonPolicy.inheritWorldCanon,
+      allowContinuityCanon: continuityValue.canonPolicy.allowContinuityCanon,
+    },
+  };
+  const layerECanon = {
     worldDescription: worldValue.description,
     characterDescription: characterValue.description,
     characterStatus,
     storyDescription: story?.description ?? null,
     confirmedProposals,
+    inheritedCanon: inheritedCanonItems,
   };
-  const layerE = {
+  const layerFStoryScene = {
     conversationTitle: conversation.title,
     scene: conversation.scene,
     story:
@@ -659,18 +905,42 @@ export async function buildNarrativeContext(
             status: story.status,
           },
   };
-  const layerH = [...recent];
+  const layerI = {
+    currentSummary: currentSummaryDto,
+    retrieved: retrievedMemories,
+    collective: collectiveDtos,
+    policy: NARRATIVE_MEMORY_POLICY,
+    policies: {
+      individualMemory: memoryPolicy.individualMemory,
+      collectiveMemory: memoryPolicy.collectiveMemory,
+      crossConversationRetrieval: memoryPolicy.crossConversationRetrieval,
+    },
+    individualMemoryEnabled,
+    collectiveMemoryEnabled,
+    crossConversationRetrievalEnabled,
+  };
+  const layerJ = [...recent];
 
   const promptPayload = {
     layerA_characterIdentity: layerA,
     layerB_universe: layerB,
     layerC_world: layerC,
-    layerD_confirmedCanon: layerD,
-    layerE_currentStoryScene: layerE,
-    layerF_relevantRelationships: relevantRelationships,
-    layerG_narrativeMemory: {
+    layerD_continuity: layerDContinuity,
+    layerE_canon: layerECanon,
+    layerF_storyScene: layerFStoryScene,
+    layerG_relevantRelationships: relevantRelationships,
+    layerH_inheritedMemory: {
+      policy:
+        "Inherited snapshots are immutable selected copies with preserved provenance. They are not canon.",
+      items: inheritedMemoryItems,
+    },
+    layerI_localAndSharedMemory: {
       policy: NARRATIVE_MEMORY_POLICY,
       nonCanon: true,
+      policies: layerI.policies,
+      individualMemoryEnabled,
+      collectiveMemoryEnabled,
+      crossConversationRetrievalEnabled,
       currentSummary:
         currentSummary === null
           ? null
@@ -686,8 +956,19 @@ export async function buildNarrativeContext(
         keywords: entry.memory.keywords.slice(0, 16),
         nonCanon: true,
       })),
+      sharedCollectiveMemories: rankedCollective.map((memory) => ({
+        id: memory.id,
+        conversationId: memory.conversationId,
+        originCharacterId: memory.characterId,
+        experiencedByCharacterId: memory.experiencedByCharacterId,
+        rememberedByCharacterId: memory.rememberedByCharacterId,
+        sharingJustification: memory.sharingJustification,
+        content: truncateText(memory.content, 1500),
+        keywords: memory.keywords.slice(0, 16),
+        nonCanon: true,
+      })),
     },
-    layerH_recentHistory: layerH.map((message) => ({
+    layerJ_recentHistory: layerJ.map((message) => ({
       sequence: message.sequence,
       role: message.role,
       authorName: message.authorName,
@@ -697,42 +978,46 @@ export async function buildNarrativeContext(
   };
   const promptText = [
     "Continue the roleplay conversation using only the layered narrative context below.",
-    "Layers A-F are scoped to the active world, character, story and confirmed canon. Layer G is non-canon conversation memory: treat it as recollection, never as confirmed canon. Layer H is the current recent transcript. Pending canon proposals are not included.",
+    "Layer A is the active character identity, layer B the universe, layer C the world. Layer D is the active narrative continuity and its memory/canon policies. Layer E is confirmed canon only: world canon (when inherited), continuity canon (when allowed) and explicitly inherited canon snapshots; pending proposals are never included. Layer F is the current story and scene. Layer G contains relevant relationships.",
+    "Layer H is explicitly inherited memory: immutable snapshots with preserved provenance, never canon. Layer I is local and shared memory: the current conversation summary, relevant previous conversation summaries of the same character in the same continuity (when allowed), and explicitly shared collective memories (when enabled). Treat all of layer I as non-canon recollection, never as confirmed canon. Layer J is the current recent transcript.",
     JSON.stringify(promptPayload),
   ].join("\n\n");
 
   const estimatedTokens = estimateTokens(promptText);
   const generatedAt = options.now ?? new Date().toISOString();
+  const recentHistory = layerJ.map((message) => ({
+    id: message.id,
+    conversationId: message.conversationId,
+    sequence: message.sequence,
+    role: message.role,
+    authorName: message.authorName,
+    content: message.content,
+    metadata: message.metadata,
+    createdAt: message.createdAt,
+  }));
   const dto: NarrativeContextDto = {
     conversationId,
+    continuityId: continuityValue.id,
     generatedAt,
     layers: {
       characterIdentity: layerA,
       universe: layerB,
       world: layerC,
-      confirmedCanon: layerD,
-      currentStoryScene: layerE,
+      continuity: layerDContinuity,
+      canon: layerECanon,
+      confirmedCanon: layerECanon,
+      storyScene: layerFStoryScene,
+      currentStoryScene: layerFStoryScene,
       relevantRelationships,
-      narrativeMemory: {
-        currentSummary: currentSummaryDto,
-        retrieved: retrievedMemories,
-        policy: NARRATIVE_MEMORY_POLICY,
-      },
-      recentHistory: layerH.map((message) => ({
-        id: message.id,
-        conversationId: message.conversationId,
-        sequence: message.sequence,
-        role: message.role,
-        authorName: message.authorName,
-        content: message.content,
-        metadata: message.metadata,
-        createdAt: message.createdAt,
-      })),
+      inheritedMemory: { items: inheritedMemoryItems },
+      localAndSharedMemory: layerI,
+      narrativeMemory: layerI,
+      recentHistory,
     },
     budget: {
       contextWindow,
       estimatedTokens,
-      recentMessageCount: layerH.length,
+      recentMessageCount: layerJ.length,
       summarizedMessageCount: currentSummary?.messageCount ?? 0,
       summaryCoveredThroughSequence: currentSummary?.coveredToSequence ?? null,
     },
@@ -753,11 +1038,11 @@ export async function buildNarrativeContext(
     universe: universeValue,
     character: characterValue,
     story,
-    messages: layerH,
+    messages: layerJ,
     systemContext: promptText,
   };
 
-  return { dto, promptText, context, recentMessages: layerH };
+  return { dto, promptText, context, recentMessages: layerJ };
 }
 
 export async function createConversationSummaryIfNeeded(
@@ -771,6 +1056,7 @@ export async function createConversationSummaryIfNeeded(
     await storage.repositories.memories.upsertByConversation({
       conversationId: conversation.id,
       worldId: conversation.worldId,
+      continuityId: conversation.continuityId,
       characterId: conversation.characterId,
       kind: "conversation_summary",
       content: summary.content,
@@ -778,6 +1064,8 @@ export async function createConversationSummaryIfNeeded(
       coveredFromSequence: allMessages[0]!.sequence,
       coveredToSequence: allMessages[allMessages.length - 1]!.sequence,
       messageCount: summary.messageCount,
+      scope: "individual",
+      shared: false,
     }),
   );
 }

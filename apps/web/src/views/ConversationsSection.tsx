@@ -14,6 +14,7 @@ import type {
   CanonChangeDto,
   CanonProposalDto,
   CharacterDto,
+  ContinuityDto,
   ConversationDto,
   MessageDto,
   NarrativeContextDto,
@@ -34,6 +35,8 @@ import { useApiResource, type ApiResource } from "../data/useApiResource";
 import { formatTimestamp, shortenId } from "../format";
 import { useApp } from "../state/app-context";
 import { ArchiveEntityDialog } from "./ManageDialogs";
+import { NarrativeContextDrawer } from "./NarrativeContextDrawer";
+import { orderContinuities } from "./continuityUi";
 import { InlineNotice, NoWorldState, PageHeader } from "./shared";
 import { t } from "../i18n";
 
@@ -212,191 +215,6 @@ function ProposalCard({
   );
 }
 
-function NarrativeContextDrawer({
-  context,
-  loading,
-  error,
-  characterNames,
-  storyNames,
-  onRefresh,
-}: {
-  readonly context: NarrativeContextDto | null;
-  readonly loading: boolean;
-  readonly error: string | null;
-  readonly characterNames: ReadonlyMap<string, string>;
-  readonly storyNames: ReadonlyMap<string, string>;
-  readonly onRefresh: () => void;
-}) {
-  return (
-    <section
-      className="chat-context-drawer"
-      aria-label={t("Narrative context & memory")}
-      data-testid="chat-context-drawer"
-    >
-      <header className="chat-context-drawer__head">
-        <div>
-          <p className="eyebrow">{t("Context & memory inspection")}</p>
-          <p className="subtle">
-            {t(
-              "Inspect the layered narrative prompt sent to the model. Confirmed canon and narrative memory stay strictly separated.",
-            )}
-          </p>
-        </div>
-        <Button variant="ghost" size="sm" icon="refresh" loading={loading} onClick={onRefresh}>
-          {t("Refresh")}
-        </Button>
-      </header>
-
-      {loading && context === null ? (
-        <LoadingState label={t("Building narrative context.")} compact />
-      ) : null}
-      {error !== null ? (
-        <ErrorState
-          title={t("Narrative context unavailable")}
-          message={error}
-          onRetry={onRefresh}
-        />
-      ) : null}
-
-      {context !== null ? (
-        <div className="chat-context-grid">
-          <div className="chat-context-card">
-            <p className="eyebrow">{t("Budget & provider")}</p>
-            <dl className="detail-list">
-              <div className="detail-row">
-                <dt>{t("Estimated prompt tokens")}</dt>
-                <dd className="mono">
-                  {context.budget.estimatedTokens}
-                  {context.budget.contextWindow !== null
-                    ? ` / ${context.budget.contextWindow}`
-                    : ` (${t("default 8192")})`}
-                </dd>
-              </div>
-              <div className="detail-row">
-                <dt>{t("Recent window")}</dt>
-                <dd>
-                  {t("{recent} recent · {summarized} summarized", {
-                    recent: context.budget.recentMessageCount,
-                    summarized: context.budget.summarizedMessageCount,
-                  })}
-                </dd>
-              </div>
-              <div className="detail-row">
-                <dt>{t("Active provider")}</dt>
-                <dd className="mono">
-                  {context.provider.configured
-                    ? `${context.provider.providerName ?? context.provider.providerType ?? "AI"} · ${context.provider.model ?? ""}`
-                    : t("Not configured")}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <div className="chat-context-card">
-            <div className="chat-context-card__head">
-              <p className="eyebrow">{t("Confirmed canon")}</p>
-              <Badge tone="sage">{t("Canon")}</Badge>
-            </div>
-            <p className="subtle">
-              {t("World canon v{version}", {
-                version: context.layers.world.canonVersion,
-              })}
-              {context.layers.confirmedCanon.characterStatus !== null
-                ? ` · ${t("Status")}: ${context.layers.confirmedCanon.characterStatus}`
-                : ""}
-            </p>
-            {context.layers.confirmedCanon.confirmedProposals.length === 0 ? (
-              <p className="subtle">
-                {t("No confirmed canon proposal recorded in this conversation yet.")}
-              </p>
-            ) : (
-              <ul className="chat-context-list">
-                {context.layers.confirmedCanon.confirmedProposals.map((item) => (
-                  <li key={item.id}>
-                    <strong>{item.summary}</strong>
-                    <span className="subtle mono">
-                      {" · "}
-                      {formatTimestamp(item.resolvedAt)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="chat-context-card chat-context-card--wide">
-            <div className="chat-context-card__head">
-              <p className="eyebrow">{t("Narrative memory")}</p>
-              <Badge tone="bronze">{t("Non-canon memory")}</Badge>
-            </div>
-            <p className="subtle">
-              {t("Conversation summaries are descriptive recollection, never canon.")}
-            </p>
-            {context.layers.narrativeMemory.retrieved.length === 0 ? (
-              <p className="subtle">
-                {t("No conversation summary or cross-conversation memory has been generated yet.")}
-              </p>
-            ) : (
-              <ul className="chat-context-list">
-                {context.layers.narrativeMemory.retrieved.map((memory) => (
-                  <li key={memory.id} className="chat-memory-item">
-                    <div className="chat-memory-item__head">
-                      <Badge tone={memory.source === "current" ? "bronze" : "neutral"}>
-                        {memory.source === "current"
-                          ? t("Current summary")
-                          : t("Related conversation")}
-                      </Badge>
-                      <strong>{memory.conversationTitle}</strong>
-                      <span className="mono subtle">
-                        {t("seq {from}-{to}", {
-                          from: memory.coveredFromSequence,
-                          to: memory.coveredToSequence,
-                        })}
-                      </span>
-                    </div>
-                    <p className="chat-memory-item__content">{memory.content}</p>
-                    {memory.keywords.length > 0 ? (
-                      <p className="mono subtle">
-                        {t("Keywords: {keywords}", {
-                          keywords: memory.keywords.slice(0, 8).join(", "),
-                        })}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {context.layers.relevantRelationships.length > 0 ? (
-            <div className="chat-context-card chat-context-card--wide">
-              <p className="eyebrow">{t("Relevant relationships")}</p>
-              <ul className="chat-context-list">
-                {context.layers.relevantRelationships.map((rel) => {
-                  const source =
-                    characterNames.get(rel.sourceEntityId) ??
-                    storyNames.get(rel.sourceEntityId) ??
-                    shortenId(rel.sourceEntityId);
-                  const target =
-                    characterNames.get(rel.targetEntityId) ??
-                    storyNames.get(rel.targetEntityId) ??
-                    shortenId(rel.targetEntityId);
-                  return (
-                    <li key={rel.id}>
-                      <Badge tone="neutral">{t(rel.relationshipType)}</Badge> {source}{" "}
-                      {rel.directed ? "→" : "↔"} {target}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 interface StreamingState {
   readonly generationId: string | null;
   readonly transport: "stream" | "non_stream" | null;
@@ -406,11 +224,14 @@ interface StreamingState {
 function ConversationThread({
   conversation,
   worldName,
+  continuity,
+  continuities,
   character,
   story,
   characters,
   stories,
   aiResource,
+  onSwitchContinuity,
   onReloadAi,
   onContextChanged,
   onEditConversation,
@@ -420,11 +241,14 @@ function ConversationThread({
 }: {
   readonly conversation: ConversationDto;
   readonly worldName: string;
+  readonly continuity: ContinuityDto | null;
+  readonly continuities: readonly ContinuityDto[];
   readonly character: CharacterDto;
   readonly story: StoryDto | null;
   readonly characters: readonly CharacterDto[];
   readonly stories: readonly StoryDto[];
   readonly aiResource: ApiResource<AiStatusResponse>;
+  readonly onSwitchContinuity: (continuityId: string) => void;
   readonly onReloadAi: () => void;
   readonly onContextChanged: () => void;
   readonly onEditConversation: (conversation: ConversationDto) => void;
@@ -816,11 +640,46 @@ function ConversationThread({
               <strong>{character.name}</strong> · {t("Story")}:{" "}
               <strong>{story?.name ?? t("None")}</strong>
             </p>
+            <p className="chat-panel__context subtle" data-testid="active-continuity">
+              {t("Narrative reality")}:{" "}
+              <strong>{continuity?.name ?? shortenId(conversation.continuityId)}</strong> ·{" "}
+              {continuity !== null
+                ? continuity.type === "main"
+                  ? t("Main reality")
+                  : t("Branch reality ({type})", { type: t(continuity.type) })
+                : t("Continuity record pending")}
+              {continuity !== null && continuity.status !== "active"
+                ? ` · ${t(continuity.status)}`
+                : ""}
+            </p>
+            {continuity !== null ? (
+              <p className="chat-panel__context subtle" data-testid="active-continuity-policy">
+                {t("Memory policy")}:{" "}
+                {t("Individual {state}", {
+                  state: continuity.memoryPolicy.individualMemory ? t("on") : t("off"),
+                })}{" "}
+                ·{" "}
+                {t("Collective {state}", {
+                  state: continuity.memoryPolicy.collectiveMemory ? t("on") : t("off"),
+                })}{" "}
+                ·{" "}
+                {t("Cross-conversation {state}", {
+                  state: continuity.memoryPolicy.crossConversationRetrieval ? t("on") : t("off"),
+                })}
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="chat-panel__controls">
           <div className="badge-row">
             <Badge tone={active ? "sage" : "terracotta"}>{t(conversation.status)}</Badge>
+            {continuity !== null ? (
+              <Badge tone={continuity.type === "main" ? "sage" : "bronze"}>
+                {continuity.type === "main"
+                  ? t("Main reality")
+                  : t("Branch reality ({type})", { type: t(continuity.type) })}
+              </Badge>
+            ) : null}
             <Badge>
               {t("record v")}
               {conversation.version}
@@ -832,6 +691,30 @@ function ConversationThread({
             )}
           </div>
           <div className="row-actions">
+            {continuities.length > 0 ? (
+              <label className="field chat-continuity-switch">
+                <span className="field__label">{t("Change continuity")}</span>
+                <select
+                  className="select"
+                  name="threadContinuity"
+                  aria-label={t("Change continuity")}
+                  value={conversation.continuityId}
+                  onChange={(event) => onSwitchContinuity(event.target.value)}
+                >
+                  {continuities.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · {t(item.type)}
+                      {item.status === "archived" ? ` · ${t("archived")}` : ""}
+                    </option>
+                  ))}
+                  {!continuities.some((item) => item.id === conversation.continuityId) ? (
+                    <option value={conversation.continuityId}>
+                      {shortenId(conversation.continuityId)}
+                    </option>
+                  ) : null}
+                </select>
+              </label>
+            ) : null}
             {active ? (
               <Button
                 variant={contextOpen ? "secondary" : "ghost"}
@@ -1201,13 +1084,17 @@ function ConversationThread({
 function NewConversationDialog({
   characters,
   stories,
+  continuities,
   defaultCharacterId,
+  defaultContinuityId,
   onClose,
   onCreated,
 }: {
   readonly characters: readonly CharacterDto[];
   readonly stories: readonly StoryDto[];
+  readonly continuities: readonly ContinuityDto[];
   readonly defaultCharacterId: string;
+  readonly defaultContinuityId: string;
   readonly onClose: () => void;
   readonly onCreated: (conversation: ConversationDto) => void;
 }) {
@@ -1215,8 +1102,10 @@ function NewConversationDialog({
   const toast = useToast();
   const [title, setTitle] = useState("");
   const [characterId, setCharacterId] = useState(defaultCharacterId);
+  const [continuityId, setContinuityId] = useState(defaultContinuityId);
   const [storyId, setStoryId] = useState("");
   const [scene, setScene] = useState("");
+  const activeContinuities = continuities.filter((continuity) => continuity.status === "active");
 
   async function submit(): Promise<FormSubmitResult> {
     const trimmedTitle = title.trim();
@@ -1229,9 +1118,13 @@ function NewConversationDialog({
     if (app.selectedWorldId === null) {
       return { ok: false, message: t("No world selected") };
     }
+    if (continuityId.length === 0) {
+      return { ok: false, message: t("Select an active continuity for the conversation.") };
+    }
     try {
       const created = await app.client.createConversation({
         worldId: app.selectedWorldId,
+        continuityId,
         characterId,
         storyId: storyId.length > 0 ? storyId : null,
         title: trimmedTitle,
@@ -1271,6 +1164,25 @@ function NewConversationDialog({
           maxLength={200}
           autoComplete="off"
         />
+      </label>
+      <label className="field">
+        <span className="field__label">{t("Narrative continuity")}</span>
+        <select
+          className="select"
+          name="continuityId"
+          value={continuityId}
+          onChange={(event) => setContinuityId(event.target.value)}
+          required
+        >
+          {activeContinuities.map((continuity) => (
+            <option key={continuity.id} value={continuity.id}>
+              {continuity.name} · {t(continuity.type)}
+            </option>
+          ))}
+        </select>
+        <span className="field__hint">
+          {t("Conversations stay inside their continuity; history is never shared silently.")}
+        </span>
       </label>
       <div className="field-row">
         <label className="field">
@@ -1433,9 +1345,11 @@ export function ConversationsSection({
   const { client, selectedWorld, selectedWorldId } = app;
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [characterFilter, setCharacterFilter] = useState<string>(initialCharacterId ?? "all");
+  const [continuityFilter, setContinuityFilter] = useState<string>("all");
   const [includeArchived, setIncludeArchived] = useState(false);
   const [query, setQuery] = useState("");
   const [newOpen, setNewOpen] = useState(false);
+  const [newContinuityId, setNewContinuityId] = useState<string | null>(null);
   const autoOpened = useRef(false);
   const [editing, setEditing] = useState<ConversationDto | null>(null);
   const [archiving, setArchiving] = useState<ConversationDto | null>(null);
@@ -1476,6 +1390,26 @@ export function ConversationsSection({
   );
   const storiesResource = useApiResource(selectedWorldId === null ? null : storiesLoader);
 
+  const continuitiesLoader = useCallback(
+    (signal: AbortSignal) => {
+      if (selectedWorldId === null) {
+        return Promise.reject(new Error("No world selected"));
+      }
+      return client.listWorldContinuities(
+        selectedWorldId,
+        { includeArchived: true, limit: 100 },
+        { signal },
+      );
+    },
+    [client, selectedWorldId],
+  );
+  const continuitiesResource = useApiResource(selectedWorldId === null ? null : continuitiesLoader);
+
+  useEffect(() => {
+    setContinuityFilter("all");
+    setNewContinuityId(null);
+  }, [selectedWorldId]);
+
   const conversationsLoader = useCallback(
     (signal: AbortSignal) => {
       if (selectedWorldId === null) {
@@ -1509,6 +1443,14 @@ export function ConversationsSection({
         : [],
     [storiesResource.state],
   );
+  const continuities = useMemo(
+    () =>
+      continuitiesResource.state.status === "success"
+        ? orderContinuities(continuitiesResource.state.data.items)
+        : [],
+    [continuitiesResource.state],
+  );
+  const activeContinuities = continuities.filter((continuity) => continuity.status === "active");
   const allConversations =
     conversationsResource.state.status === "success" ? conversationsResource.state.data.items : [];
   const characterNames = useMemo(
@@ -1519,6 +1461,41 @@ export function ConversationsSection({
     () => new Map(stories.map((story) => [story.id, story.name])),
     [stories],
   );
+  const continuityNames = useMemo(
+    () => new Map(continuities.map((continuity) => [continuity.id, continuity.name])),
+    [continuities],
+  );
+
+  function openNewConversation(preferredContinuityId?: string): void {
+    const active = activeContinuities.find((continuity) => continuity.id === preferredContinuityId);
+    const fallback =
+      activeContinuities.find((continuity) => continuity.type === "main") ??
+      activeContinuities[0] ??
+      null;
+    setNewContinuityId((active ?? fallback)?.id ?? null);
+    setNewOpen(true);
+  }
+
+  function handleSwitchContinuity(continuityId: string): void {
+    setContinuityFilter(continuityId);
+    const name = continuityNames.get(continuityId) ?? shortenId(continuityId);
+    const target = allConversations.find(
+      (conversation) => conversation.continuityId === continuityId,
+    );
+    if (target !== undefined) {
+      pendingSelectionRef.current = { kind: "select", id: target.id };
+      setSelectedConversationId(target.id);
+    } else {
+      openNewConversation(continuityId);
+    }
+    toast.notify({
+      tone: "info",
+      title: t("Viewing continuity {name}", { name }),
+      description: t(
+        "The previous conversation remains unchanged and its full history is preserved.",
+      ),
+    });
+  }
 
   useEffect(() => {
     if (conversationsResource.state.status !== "success") return;
@@ -1551,6 +1528,7 @@ export function ConversationsSection({
         }
       } else if (!autoOpened.current && !includeArchived) {
         autoOpened.current = true;
+        setNewContinuityId(null);
         setNewOpen(true);
       }
       return;
@@ -1631,20 +1609,43 @@ export function ConversationsSection({
 
   const normalizedQuery = query.trim().toLowerCase();
   const visibleConversations = allConversations.filter((conversation) => {
+    if (continuityFilter !== "all" && conversation.continuityId !== continuityFilter) return false;
     if (characterFilter !== "all" && conversation.characterId !== characterFilter) return false;
     if (normalizedQuery.length === 0) return true;
     const characterName = characterNames.get(conversation.characterId) ?? "";
     const storyName =
       conversation.storyId !== null ? (storyNames.get(conversation.storyId) ?? "") : "";
+    const continuityName = continuityNames.get(conversation.continuityId) ?? "";
     return (
       conversation.title.toLowerCase().includes(normalizedQuery) ||
       conversation.scene.toLowerCase().includes(normalizedQuery) ||
       characterName.toLowerCase().includes(normalizedQuery) ||
-      storyName.toLowerCase().includes(normalizedQuery)
+      storyName.toLowerCase().includes(normalizedQuery) ||
+      continuityName.toLowerCase().includes(normalizedQuery)
     );
   });
+  const groupedConversations = (() => {
+    const groups: Array<{
+      readonly continuity: ContinuityDto | null;
+      readonly conversations: ConversationDto[];
+    }> = [];
+    for (const continuity of continuities) {
+      const items = visibleConversations.filter(
+        (conversation) => conversation.continuityId === continuity.id,
+      );
+      if (items.length > 0) groups.push({ continuity, conversations: items });
+    }
+    const knownIds = new Set(continuities.map((continuity) => continuity.id));
+    const orphaned = visibleConversations.filter(
+      (conversation) => !knownIds.has(conversation.continuityId),
+    );
+    if (orphaned.length > 0) groups.push({ continuity: null, conversations: orphaned });
+    return groups;
+  })();
   const selectedConversation =
     allConversations.find((conversation) => conversation.id === selectedConversationId) ?? null;
+  const selectedContinuity =
+    continuities.find((continuity) => continuity.id === selectedConversation?.continuityId) ?? null;
   const selectedCharacter =
     selectedConversation !== null
       ? (characters.find((character) => character.id === selectedConversation.characterId) ?? null)
@@ -1657,6 +1658,26 @@ export function ConversationsSection({
     characterFilter !== "all" && characters.some((item) => item.id === characterFilter)
       ? characterFilter
       : (characters[0]?.id ?? "");
+  const defaultContinuityId = (() => {
+    const candidates = [
+      newContinuityId,
+      continuityFilter !== "all" ? continuityFilter : null,
+      selectedConversation?.continuityId ?? null,
+    ];
+    for (const candidate of candidates) {
+      if (
+        candidate !== null &&
+        activeContinuities.some((continuity) => continuity.id === candidate)
+      ) {
+        return candidate;
+      }
+    }
+    return (
+      activeContinuities.find((continuity) => continuity.type === "main")?.id ??
+      activeContinuities[0]?.id ??
+      ""
+    );
+  })();
 
   return (
     <div className="page" data-testid="studio-conversations">
@@ -1677,7 +1698,7 @@ export function ConversationsSection({
               variant="primary"
               icon="plus"
               disabled={characters.length === 0 || selectedWorld === null}
-              onClick={() => setNewOpen(true)}
+              onClick={() => openNewConversation()}
             >
               {t("New conversation")}
             </Button>
@@ -1735,6 +1756,26 @@ export function ConversationsSection({
                 />
               </label>
               <label className="field">
+                <span className="field__label">{t("Narrative continuity")}</span>
+                <select
+                  className="select"
+                  value={continuityFilter}
+                  data-testid="continuity-filter"
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "all") setContinuityFilter("all");
+                    else handleSwitchContinuity(value);
+                  }}
+                >
+                  <option value="all">{t("All continuities")}</option>
+                  {continuities.map((continuity) => (
+                    <option key={continuity.id} value={continuity.id}>
+                      {continuity.name} · {t(continuity.type)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
                 <span className="field__label">{t("Character")}</span>
                 <select
                   className="select"
@@ -1780,82 +1821,111 @@ export function ConversationsSection({
                       : t("No conversations match this filter.")}
                   </p>
                 ) : (
-                  <ul className="chat-conversation-list">
-                    {visibleConversations.map((conversation) => {
-                      const characterName =
-                        characterNames.get(conversation.characterId) ?? t("Unknown character");
-                      const storyName =
-                        conversation.storyId !== null
-                          ? (storyNames.get(conversation.storyId) ?? t("Unknown story"))
-                          : t("No story");
-                      const selected = conversation.id === selectedConversationId;
-                      const isArchived =
-                        conversation.status === "archived" || conversation.archivedAt !== null;
-                      return (
-                        <li
-                          key={conversation.id}
-                          className="chat-conversation"
-                          data-selected={selected ? "true" : undefined}
-                          data-archived={isArchived ? "true" : undefined}
-                        >
-                          <button
-                            type="button"
-                            className="chat-conversation__select"
-                            aria-pressed={selected}
-                            onClick={() => {
-                              pendingSelectionRef.current = null;
-                              setSelectedConversationId(conversation.id);
-                            }}
-                          >
-                            <span className="chat-conversation__title editorial">
-                              {conversation.title}
-                            </span>
-                            <span className="chat-conversation__meta">
-                              {characterName} · {storyName}
-                              {isArchived ? ` · ${t("archived")}` : ""}
-                            </span>
-                            <span className="chat-conversation__meta subtle">
-                              {t("Modified {time}", {
-                                time: formatTimestamp(conversation.modifiedAt),
-                              })}
-                            </span>
-                          </button>
-                          <span className="chat-conversation__actions">
-                            <IconButton
-                              label={t("Edit conversation {title}", {
-                                title: conversation.title,
-                              })}
-                              icon="edit"
-                              size="sm"
-                              tooltip={false}
-                              onClick={() => setEditing(conversation)}
-                            />
-                            {isArchived ? (
-                              <IconButton
-                                label={t("Restore conversation {title}", {
-                                  title: conversation.title,
-                                })}
-                                icon="refresh"
-                                size="sm"
-                                tooltip={false}
-                                onClick={() => void restoreConversation(conversation)}
-                              />
-                            ) : (
-                              <IconButton
-                                label={t("Archive conversation {title}", {
-                                  title: conversation.title,
-                                })}
-                                icon="archive"
-                                size="sm"
-                                tooltip={false}
-                                onClick={() => setArchiving(conversation)}
-                              />
-                            )}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <div data-testid="conversation-groups">
+                    {groupedConversations.map((group) => (
+                      <section
+                        key={group.continuity?.id ?? "unknown-continuity"}
+                        className="chat-continuity-group"
+                        data-testid="conversation-group"
+                      >
+                        <div className="chat-continuity-group__head">
+                          <p className="eyebrow">
+                            {group.continuity?.name ?? t("Other continuity")}
+                          </p>
+                          {group.continuity !== null ? (
+                            <Badge tone={group.continuity.type === "main" ? "sage" : "bronze"}>
+                              {group.continuity.type === "main"
+                                ? t("Main reality")
+                                : t("Branch reality ({type})", {
+                                    type: t(group.continuity.type),
+                                  })}
+                            </Badge>
+                          ) : null}
+                          {group.continuity !== null && group.continuity.status === "archived" ? (
+                            <Badge tone="terracotta">{t("archived")}</Badge>
+                          ) : null}
+                        </div>
+                        <ul className="chat-conversation-list">
+                          {group.conversations.map((conversation) => {
+                            const characterName =
+                              characterNames.get(conversation.characterId) ??
+                              t("Unknown character");
+                            const storyName =
+                              conversation.storyId !== null
+                                ? (storyNames.get(conversation.storyId) ?? t("Unknown story"))
+                                : t("No story");
+                            const selected = conversation.id === selectedConversationId;
+                            const isArchived =
+                              conversation.status === "archived" ||
+                              conversation.archivedAt !== null;
+                            return (
+                              <li
+                                key={conversation.id}
+                                className="chat-conversation"
+                                data-selected={selected ? "true" : undefined}
+                                data-archived={isArchived ? "true" : undefined}
+                              >
+                                <button
+                                  type="button"
+                                  className="chat-conversation__select"
+                                  aria-pressed={selected}
+                                  onClick={() => {
+                                    pendingSelectionRef.current = null;
+                                    setSelectedConversationId(conversation.id);
+                                  }}
+                                >
+                                  <span className="chat-conversation__title editorial">
+                                    {conversation.title}
+                                  </span>
+                                  <span className="chat-conversation__meta">
+                                    {characterName} · {storyName}
+                                    {isArchived ? ` · ${t("archived")}` : ""}
+                                  </span>
+                                  <span className="chat-conversation__meta subtle">
+                                    {t("Modified {time}", {
+                                      time: formatTimestamp(conversation.modifiedAt),
+                                    })}
+                                  </span>
+                                </button>
+                                <span className="chat-conversation__actions">
+                                  <IconButton
+                                    label={t("Edit conversation {title}", {
+                                      title: conversation.title,
+                                    })}
+                                    icon="edit"
+                                    size="sm"
+                                    tooltip={false}
+                                    onClick={() => setEditing(conversation)}
+                                  />
+                                  {isArchived ? (
+                                    <IconButton
+                                      label={t("Restore conversation {title}", {
+                                        title: conversation.title,
+                                      })}
+                                      icon="refresh"
+                                      size="sm"
+                                      tooltip={false}
+                                      onClick={() => void restoreConversation(conversation)}
+                                    />
+                                  ) : (
+                                    <IconButton
+                                      label={t("Archive conversation {title}", {
+                                        title: conversation.title,
+                                      })}
+                                      icon="archive"
+                                      size="sm"
+                                      tooltip={false}
+                                      onClick={() => setArchiving(conversation)}
+                                    />
+                                  )}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+                    ))}
+                  </div>
                 )}
                 {conversationsResource.state.data.total > allConversations.length ? (
                   <p className="subtle table-note">
@@ -1885,7 +1955,7 @@ export function ConversationsSection({
                     variant="primary"
                     icon="plus"
                     disabled={characters.length === 0}
-                    onClick={() => setNewOpen(true)}
+                    onClick={() => openNewConversation()}
                   >
                     {t("New conversation")}
                   </Button>
@@ -1897,10 +1967,13 @@ export function ConversationsSection({
                 key={selectedConversation.id}
                 conversation={selectedConversation}
                 worldName={selectedWorld.name}
+                continuity={selectedContinuity}
+                continuities={continuities}
                 character={selectedCharacter}
                 story={selectedStory}
                 characters={characters}
                 stories={stories}
+                onSwitchContinuity={handleSwitchContinuity}
                 aiResource={aiResource}
                 onReloadAi={aiResource.reload}
                 onEditConversation={setEditing}
@@ -1914,6 +1987,7 @@ export function ConversationsSection({
                   app.reloadWorkspace();
                   charactersResource.reload();
                   storiesResource.reload();
+                  continuitiesResource.reload();
                 }}
               />
             ) : null}
@@ -1932,11 +2006,17 @@ export function ConversationsSection({
         <NewConversationDialog
           characters={characters}
           stories={stories}
+          continuities={continuities}
           defaultCharacterId={defaultCharacterId}
+          defaultContinuityId={defaultContinuityId}
           onClose={() => setNewOpen(false)}
           onCreated={(conversation) => {
             setNewOpen(false);
+            setNewContinuityId(null);
             setCharacterFilter(initialCharacterId ?? "all");
+            if (continuityFilter !== "all" && conversation.continuityId !== continuityFilter) {
+              setContinuityFilter("all");
+            }
             pendingSelectionRef.current = { kind: "select", id: conversation.id };
             setSelectedConversationId(conversation.id);
             conversationsResource.reload();
