@@ -167,6 +167,50 @@ describe("SQLite migrations", () => {
           now,
           now,
         );
+      // A second world plus more conversations verify that deterministic main
+      // continuity ids and review ids remain unique across multiple rows.
+      sqlite
+        .prepare(
+          "INSERT INTO worlds (id, universe_id, name, description, canon_version, world_configuration_json, metadata_json, created_at, modified_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run("w2", "u1", "Second Legacy World", "More lore", 1, "{}", "{}", now, now, 1);
+      sqlite
+        .prepare(
+          "INSERT INTO characters (id, world_id, name, description, personality_json, attributes_json, current_state_json, metadata_json, created_at, modified_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run("c2", "w2", "Second Hero", "Second bio", "{}", "{}", "{}", "{}", now, now, 1);
+      sqlite
+        .prepare(
+          "INSERT INTO conversations (id, world_id, character_id, title, scene, status, metadata_json, created_at, modified_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "conv-alt2",
+          "w1",
+          "c1",
+          "Fork memory notes",
+          "Another scene",
+          "active",
+          "{}",
+          now,
+          now,
+          1,
+        );
+      sqlite
+        .prepare(
+          "INSERT INTO conversations (id, world_id, character_id, title, scene, status, metadata_json, created_at, modified_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .run(
+          "conv-other",
+          "w2",
+          "c2",
+          "Harbor notes",
+          "Calm harbor scene",
+          "active",
+          "{}",
+          now,
+          now,
+          1,
+        );
 
       // Run the 2.2 migration (version 7) against the populated legacy database.
       const applied = runSqliteMigrations(sqlite);
@@ -192,17 +236,41 @@ describe("SQLite migrations", () => {
       expect(conversation?.continuity_id).toBe(main?.id);
       expect(conversation?.title).toBe("Alternate timeline draft");
 
+      const mainContinuities = sqlite
+        .prepare<[], { id: string; world_id: string }>(
+          "SELECT id, world_id FROM narrative_continuities WHERE type = 'main' ORDER BY world_id ASC",
+        )
+        .all();
+      expect(mainContinuities.map((row) => row.world_id)).toEqual(["w1", "w2"]);
+      expect(new Set(mainContinuities.map((row) => row.id)).size).toBe(2);
+      expect(mainContinuities.every((row) => row.id !== main?.id || row.world_id === "w1")).toBe(
+        true,
+      );
+      const otherMain = mainContinuities.find((row) => row.world_id === "w2");
+      const otherConversation = sqlite
+        .prepare<[string], { continuity_id: string }>(
+          "SELECT continuity_id FROM conversations WHERE id = ?",
+        )
+        .get("conv-other");
+      expect(otherConversation?.continuity_id).toBe(otherMain?.id);
+
       const review = sqlite
         .prepare<
           [],
-          { world_id: string; conversation_id: string; indicator: string; resolved: number }
-        >("SELECT world_id, conversation_id, indicator, resolved FROM continuity_migration_review")
+          {
+            id: string;
+            world_id: string;
+            conversation_id: string;
+            indicator: string;
+            resolved: number;
+          }
+        >(
+          "SELECT id, world_id, conversation_id, indicator, resolved FROM continuity_migration_review ORDER BY conversation_id ASC",
+        )
         .all();
-      expect(review.length).toBeGreaterThan(0);
-      expect(
-        review.every((row) => row.world_id === "w1" && row.conversation_id === "conv-alt"),
-      ).toBe(true);
-      expect(review.every((row) => row.resolved === 0)).toBe(true);
+      expect(review.map((row) => row.conversation_id)).toEqual(["conv-alt", "conv-alt2"]);
+      expect(new Set(review.map((row) => row.id)).size).toBe(2);
+      expect(review.every((row) => row.world_id === "w1" && row.resolved === 0)).toBe(true);
 
       const memory = sqlite
         .prepare<

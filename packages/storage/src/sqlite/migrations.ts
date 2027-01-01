@@ -422,10 +422,8 @@ INSERT INTO narrative_continuities (
   created_at, modified_at, archived_at, version
 )
 SELECT
-  lower(
-    substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3) ||
-    '-8' || substr(h, 18, 3) || '-' || substr(h, 21, 12)
-  ),
+  substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3) ||
+    '-8' || substr(h, 18, 3) || '-' || substr(h, 21, 12),
   w.id,
   'Main',
   'Main continuity created automatically during the 2.2 migration for world "' || w.name ||
@@ -441,8 +439,13 @@ SELECT
   strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
   NULL,
   1
-FROM worlds w
-CROSS JOIN (SELECT hex(randomblob(16)) AS h) AS seed
+FROM (
+  SELECT
+    w.*,
+    substr(hex(w.id) || '0000000000000000', 1, 16) ||
+      substr('0000000000000000' || hex(w.id), -16) AS h
+  FROM worlds w
+) AS w
 WHERE NOT EXISTS (
   SELECT 1 FROM narrative_continuities c WHERE c.world_id = w.id AND c.type = 'main'
 );
@@ -736,18 +739,21 @@ CREATE INDEX IF NOT EXISTS idx_continuity_migration_review_conversation
 
 INSERT INTO continuity_migration_review (id, world_id, conversation_id, indicator, detail, resolved, created_at)
 SELECT
-  lower(
-    substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3) ||
-    '-8' || substr(h, 18, 3) || '-' || substr(h, 21, 12)
-  ),
+  substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3) ||
+    '-8' || substr(h, 18, 3) || '-' || substr(h, 21, 12),
   c.world_id,
   c.id,
   'continuity_hint',
   'Pre-existing conversation contains continuity-related hints in its metadata or title. It was associated with the main continuity; review it manually to decide whether it belongs to an alternate or experimental continuity.',
   0,
   strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-FROM conversations c
-CROSS JOIN (SELECT hex(randomblob(16)) AS h) AS seed
+FROM (
+  SELECT
+    c.*,
+    substr(hex(c.id) || '0000000000000000', 1, 16) ||
+      substr('0000000000000000' || hex(c.id), -16) AS h
+  FROM conversations c
+) AS c
 WHERE lower(c.metadata_json) LIKE '%alternate%'
   OR lower(c.metadata_json) LIKE '%experimental%'
   OR lower(c.metadata_json) LIKE '%continuity%'
