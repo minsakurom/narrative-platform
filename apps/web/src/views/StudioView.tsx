@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { parseCharacterCard } from "@narrative/contracts";
 import type {
   CharacterDto,
   LocationDto,
@@ -1338,6 +1339,11 @@ export function NewCharacterDialog({
   const [description, setDescription] = useState("");
   const [status, setStatus] = useState("active");
   const [portraitUrl, setPortraitUrl] = useState("");
+  const [scenario, setScenario] = useState("");
+  const [firstMessage, setFirstMessage] = useState("");
+  const [exampleDialogue, setExampleDialogue] = useState("");
+  const [creatorNotes, setCreatorNotes] = useState("");
+  const [tags, setTags] = useState("");
 
   async function submit(): Promise<FormSubmitResult> {
     const trimmed = name.trim();
@@ -1348,12 +1354,26 @@ export function NewCharacterDialog({
     }
     try {
       const trimmedPortrait = portraitUrl.trim();
+      const card = parseCharacterCard({
+        scenario,
+        firstMessage,
+        exampleDialogue,
+        creatorNotes,
+        tags: tags.split(","),
+      });
+      const metadata: Record<string, string | string[]> = {};
+      if (trimmedPortrait.length > 0) metadata["portraitUrl"] = trimmedPortrait;
+      if (card.scenario.length > 0) metadata["scenario"] = card.scenario;
+      if (card.firstMessage.length > 0) metadata["firstMessage"] = card.firstMessage;
+      if (card.exampleDialogue.length > 0) metadata["exampleDialogue"] = card.exampleDialogue;
+      if (card.creatorNotes.length > 0) metadata["creatorNotes"] = card.creatorNotes;
+      if (card.tags.length > 0) metadata["tags"] = [...card.tags];
       const character = await app.client.createCharacter({
         worldId,
         name: trimmed,
         description: description.trim(),
         currentState: { status: trimmedStatus },
-        ...(trimmedPortrait.length > 0 ? { metadata: { portraitUrl: trimmedPortrait } } : {}),
+        ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
       });
       onNotify(character);
       onCreated();
@@ -1422,6 +1442,63 @@ export function NewCharacterDialog({
           maxLength={2000}
         />
       </label>
+      <fieldset className="character-card-fields">
+        <legend>{t("Character card")}</legend>
+        <p className="field__hint">
+          {t(
+            "Card fields are optional, stored in character metadata and injected into narrative prompts.",
+          )}
+        </p>
+        <label className="field">
+          <span className="field__label">{t("Tags (comma separated)")}</span>
+          <input
+            className="input"
+            value={tags}
+            onChange={(event) => setTags(event.target.value)}
+            autoComplete="off"
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Scenario")}</span>
+          <textarea
+            className="textarea"
+            value={scenario}
+            onChange={(event) => setScenario(event.target.value)}
+            rows={2}
+            maxLength={4000}
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Greeting")}</span>
+          <textarea
+            className="textarea"
+            value={firstMessage}
+            onChange={(event) => setFirstMessage(event.target.value)}
+            rows={3}
+            maxLength={8000}
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Example dialogue")}</span>
+          <textarea
+            className="textarea"
+            value={exampleDialogue}
+            onChange={(event) => setExampleDialogue(event.target.value)}
+            rows={3}
+            maxLength={12000}
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Creator notes")}</span>
+          <textarea
+            className="textarea"
+            value={creatorNotes}
+            onChange={(event) => setCreatorNotes(event.target.value)}
+            rows={2}
+            maxLength={4000}
+          />
+        </label>
+      </fieldset>
     </FormDialog>
   );
 }

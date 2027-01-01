@@ -21,6 +21,7 @@ import {
   recordAiProviderProbe,
   restoreConversation,
   updateAiGenerationProgress,
+  updateMessage,
   updateNarrativeMemory,
   assertConversationActive,
   assertEventRelatedEntityInWorld,
@@ -1836,6 +1837,74 @@ export function createSqliteRepositories(
         }),
       );
     },
+
+    update: (id, input) =>
+      capture("Message", () =>
+        runTx(() => {
+          const existing = requireMessageRow(id);
+          const conversation = requireConversationRow(existing.conversationId);
+          assertConversationActive(conversation);
+          requireActiveContinuityRow(conversation.worldId, conversation.continuityId);
+          const entity = updateMessage(existing, input);
+          const modifiedAt = clock?.now() ?? new Date().toISOString();
+          db.update(messagesTable)
+            .set({
+              content: entity.content,
+              metadataJson: JSON.stringify(entity.metadata),
+            })
+            .where(eq(messagesTable.id, id))
+            .run();
+          const changed = db
+            .update(conversationsTable)
+            .set({ modifiedAt, version: conversation.version + 1 })
+            .where(
+              and(
+                eq(conversationsTable.id, conversation.id),
+                eq(conversationsTable.version, conversation.version),
+              ),
+            )
+            .returning({ id: conversationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError(
+              "CONFLICT",
+              `Conversation ${conversation.id} was modified concurrently`,
+            );
+          }
+          return entity;
+        }),
+      ),
+
+    remove: (id) =>
+      capture("Message", () =>
+        runTx(() => {
+          const existing = requireMessageRow(id);
+          const conversation = requireConversationRow(existing.conversationId);
+          assertConversationActive(conversation);
+          requireActiveContinuityRow(conversation.worldId, conversation.continuityId);
+          const modifiedAt = clock?.now() ?? new Date().toISOString();
+          db.delete(canonProposalsTable).where(eq(canonProposalsTable.messageId, id)).run();
+          db.delete(messagesTable).where(eq(messagesTable.id, id)).run();
+          const changed = db
+            .update(conversationsTable)
+            .set({ modifiedAt, version: conversation.version + 1 })
+            .where(
+              and(
+                eq(conversationsTable.id, conversation.id),
+                eq(conversationsTable.version, conversation.version),
+              ),
+            )
+            .returning({ id: conversationsTable.id })
+            .all();
+          if (changed.length === 0) {
+            throw domainError(
+              "CONFLICT",
+              `Conversation ${conversation.id} was modified concurrently`,
+            );
+          }
+          return existing;
+        }),
+      ),
   };
 
   const canonProposals: CanonProposalRepository = {

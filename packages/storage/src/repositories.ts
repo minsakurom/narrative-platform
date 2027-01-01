@@ -46,6 +46,7 @@ import type {
   UpdateCharacterInput,
   UpdateConversationInput,
   UpdateLocationInput,
+  UpdateMessageInput,
   UpdateRelationshipInput,
   UpdateSessionInput,
   UpdateStoryInput,
@@ -250,6 +251,10 @@ export interface MessageRepository {
   append(input: CreateMessageInput): Promise<Result<Message>>;
   getById(id: string): Promise<Result<Message>>;
   list(query: MessageListQuery): Promise<Result<Paginated<Message>>>;
+  /** Edits persisted message content/metadata (roleplay variants, corrections). */
+  update(id: string, input: UpdateMessageInput): Promise<Result<Message>>;
+  /** Removes a message and any proposals anchored to it, bumping conversation version. */
+  remove(id: string): Promise<Result<Message>>;
 }
 
 /**

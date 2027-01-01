@@ -1,6 +1,6 @@
 {
   "name": "@narrative/testing",
-  "version": "0.1.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Shared fixtures and test helpers for Narrative Platform contract and integration tests.",

@@ -234,6 +234,7 @@ export {
   conversationGenerationsRoute,
   conversationListQuerySchema,
   conversationListResponseSchema,
+  conversationMessageRoute,
   conversationMessagesRoute,
   conversationNameSchema,
   conversationProposalsRoute,
@@ -264,6 +265,7 @@ export {
   replyStreamEventSchema,
   resolveCanonProposalRequestSchema,
   updateConversationRequestSchema,
+  updateMessageRequestSchema,
   authorNameSchema,
   sceneSchema,
   type AiGenerationDto,
@@ -299,7 +301,9 @@ export {
   type ReplyResponse,
   type ResolveCanonProposalRequest,
   type UpdateConversationRequest,
+  type UpdateMessageRequest,
 } from "./conversation.js";
+export * from "./roleplay.js";
 export {
   CANON_SCOPE_TYPES,
   CONTINUITY_STATUSES,

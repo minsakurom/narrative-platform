@@ -153,6 +153,19 @@ export const createMessageRequestSchema = z.strictObject({
 
 export type CreateMessageRequest = z.infer<typeof createMessageRequestSchema>;
 
+const MESSAGE_UPDATE_FIELDS = ["content", "metadata"] as const;
+
+export const updateMessageRequestSchema = z
+  .strictObject({
+    content: messageContentSchema.optional(),
+    metadata: jsonObjectSchema.optional(),
+  })
+  .refine((value) => hasAtLeastOneDefinedKey(value, MESSAGE_UPDATE_FIELDS), {
+    message: `At least one of ${MESSAGE_UPDATE_FIELDS.join(", ")} must be provided`,
+  });
+
+export type UpdateMessageRequest = z.infer<typeof updateMessageRequestSchema>;
+
 export const messageListQuerySchema = paginationQuerySchema.extend({
   order: z.enum(["asc", "desc"]).optional(),
 });
@@ -412,6 +425,11 @@ export const narrativeContextSchema = z.strictObject({
       description: z.string(),
       personality: jsonObjectSchema,
       currentState: jsonObjectSchema,
+      scenario: z.string(),
+      firstMessage: z.string(),
+      exampleDialogue: z.string(),
+      creatorNotes: z.string(),
+      tags: z.array(z.string()),
     }),
     universe: z.strictObject({
       universeId: entityIdSchema,
@@ -459,6 +477,26 @@ export const narrativeContextSchema = z.strictObject({
     inheritedMemory: inheritedMemoryLayerSchema,
     localAndSharedMemory: memoryLayerSchema,
     narrativeMemory: memoryLayerSchema,
+    lorebook: z.array(
+      z.strictObject({
+        id: z.string().min(1).max(160),
+        keys: z.array(z.string()),
+        content: z.string(),
+        constant: z.boolean(),
+        priority: z.number().int(),
+      }),
+    ),
+    roleplay: z.strictObject({
+      persona: z.strictObject({
+        name: z.string(),
+        description: z.string(),
+      }),
+      preset: z.strictObject({
+        name: z.string(),
+        systemPrompt: z.string(),
+        authorNote: z.string(),
+      }),
+    }),
     recentHistory: z.array(messageSchema),
   }),
   budget: z.strictObject({
@@ -535,6 +573,10 @@ export { nameSchema as conversationNameSchema };
 
 export function conversationMessagesRoute(conversationId: string): string {
   return `${API_PREFIX}/conversations/${encodeURIComponent(conversationId)}/messages`;
+}
+
+export function conversationMessageRoute(conversationId: string, messageId: string): string {
+  return `${conversationMessagesRoute(conversationId)}/${encodeURIComponent(messageId)}`;
 }
 
 export function conversationReplyRoute(conversationId: string): string {

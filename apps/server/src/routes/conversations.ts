@@ -23,6 +23,7 @@ import {
   replyStreamRequestSchema,
   resolveCanonProposalRequestSchema,
   updateConversationRequestSchema,
+  updateMessageRequestSchema,
   type AiGenerationListQuery,
   type ReplyStreamEvent,
 } from "@narrative/contracts";
@@ -50,6 +51,11 @@ import { idParamsSchema, parseContract, unwrapResult } from "./http.js";
 const generationParamsSchema = z.strictObject({
   id: entityIdSchema,
   generationId: entityIdSchema,
+});
+
+const messageParamsSchema = z.strictObject({
+  id: entityIdSchema,
+  messageId: entityIdSchema,
 });
 
 async function loadReplyContext(
@@ -199,6 +205,39 @@ export function registerConversationRoutes(
       await repositories.messages.append({ ...body, conversationId: id }),
     );
     return reply.code(201).send(messageSchema.parse(created));
+  });
+
+  app.patch(`${API_ROUTES.conversations}/:id/messages/:messageId`, async (request, reply) => {
+    const { id, messageId } = parseContract(
+      messageParamsSchema,
+      request.params,
+      "Route parameters",
+    );
+    const body = parseContract(updateMessageRequestSchema, request.body, "Request body");
+    const existing = unwrapResult(await repositories.messages.getById(messageId));
+    if (existing.conversationId !== id) {
+      throw new DomainError("NOT_FOUND", `Message ${messageId} was not found`, {
+        details: { messageId, conversationId: id },
+      });
+    }
+    const updated = unwrapResult(await repositories.messages.update(messageId, body));
+    return reply.code(200).send(messageSchema.parse(updated));
+  });
+
+  app.delete(`${API_ROUTES.conversations}/:id/messages/:messageId`, async (request, reply) => {
+    const { id, messageId } = parseContract(
+      messageParamsSchema,
+      request.params,
+      "Route parameters",
+    );
+    const existing = unwrapResult(await repositories.messages.getById(messageId));
+    if (existing.conversationId !== id) {
+      throw new DomainError("NOT_FOUND", `Message ${messageId} was not found`, {
+        details: { messageId, conversationId: id },
+      });
+    }
+    const removed = unwrapResult(await repositories.messages.remove(messageId));
+    return reply.code(200).send(messageSchema.parse(removed));
   });
 
   app.get(`${API_ROUTES.conversations}/:id/proposals`, async (request, reply) => {

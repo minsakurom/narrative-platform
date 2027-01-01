@@ -17,7 +17,7 @@ export interface NarrativeContextDrawerProps {
 }
 
 /**
- * Inspects the layered narrative context (A-J) sent to the model and shows
+ * Inspects the layered narrative context (A-L) sent to the model and shows
  * memory provenance. It never edits canon or memory; it is read-only evidence.
  */
 export function NarrativeContextDrawer({
@@ -397,6 +397,68 @@ export function NarrativeContextDrawer({
                 ))}
               </ul>
             )}
+          </div>
+
+          <div className="chat-context-card" data-testid="context-lorebook">
+            <div className="chat-context-card__head">
+              <p className="eyebrow">{t("World Info / Lorebook")}</p>
+              <Badge tone={context.layers.lorebook.length > 0 ? "sage" : "neutral"}>
+                {t("{count} active", { count: context.layers.lorebook.length })}
+              </Badge>
+            </div>
+            {context.layers.lorebook.length === 0 ? (
+              <p className="subtle">{t("No lorebook entry matched this scene.")}</p>
+            ) : (
+              <ul className="chat-context-list">
+                {context.layers.lorebook.map((entry) => (
+                  <li key={entry.id} className="chat-memory-item">
+                    <div className="chat-memory-item__head">
+                      <Badge tone={entry.constant ? "bronze" : "neutral"}>
+                        {entry.constant ? t("Always include") : t("Keyword match")}
+                      </Badge>
+                      <span className="mono subtle">
+                        {entry.keys.length > 0 ? entry.keys.join(", ") : t("No keywords")}
+                      </span>
+                    </div>
+                    <p className="chat-memory-item__content">{entry.content}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="chat-context-card" data-testid="context-roleplay">
+            <div className="chat-context-card__head">
+              <p className="eyebrow">{t("Prompt preset & persona")}</p>
+              <Badge tone="neutral">{t("Layer L")}</Badge>
+            </div>
+            <dl className="detail-list">
+              <div className="detail-row">
+                <dt>{t("Persona")}</dt>
+                <dd>
+                  {context.layers.roleplay.persona.name || t("Not set")}
+                  {context.layers.roleplay.persona.description.length > 0
+                    ? ` A� ${context.layers.roleplay.persona.description}`
+                    : ""}
+                </dd>
+              </div>
+              <div className="detail-row">
+                <dt>{t("Prompt preset")}</dt>
+                <dd>{context.layers.roleplay.preset.name || t("Not set")}</dd>
+              </div>
+              {context.layers.roleplay.preset.systemPrompt.length > 0 ? (
+                <div className="detail-row">
+                  <dt>{t("System prompt")}</dt>
+                  <dd>{context.layers.roleplay.preset.systemPrompt}</dd>
+                </div>
+              ) : null}
+              {context.layers.roleplay.preset.authorNote.length > 0 ? (
+                <div className="detail-row">
+                  <dt>{t("Author's note")}</dt>
+                  <dd>{context.layers.roleplay.preset.authorNote}</dd>
+                </div>
+              ) : null}
+            </dl>
           </div>
 
           {context.layers.relevantRelationships.length > 0 ? (

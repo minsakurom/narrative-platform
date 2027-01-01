@@ -82,6 +82,26 @@ completed | cancelled | failed | interrupted`) storing `providerId`, `providerNa
   environment inherits the same grouping without a separate admin panel.
 - See `NARRATIVE-CONTINUITIES.md` and `MEMORY-INHERITANCE.md` for full semantics and API routes.
 
+## Roleplay Workbench (v3.0.0 — SillyTavern Hybrid)
+
+- **Character Cards**: stored tolerantly in `character.metadata` (`scenario`, `firstMessage` /
+  optional automatic greeting when creating a conversation, `exampleDialogue`, `creatorNotes`,
+  `tags`), editable via `EditCharacterDialog` and previewed read-only in `ChatWorkbench`.
+- **World Info / Lorebook**: keyword-triggered and `constant` entries stored in
+  `world.metadata.lorebook` (with priority, enabled flag and case-sensitivity), editable in the
+  **World Info** tab and matched deterministically into narrative context & prompts.
+- **Persona, Prompt Presets & Author's Note**: configured per conversation in `conversation.metadata`
+  and layered into the prompt sent to AI providers.
+- **Quick Replies & Slash Commands**: per-conversation quick-reply buttons (plain text or immediate
+  commands) paired with composer commands (`/help`, `/roll [NdS±M]`, `/me <action>`, `/ooc <text>`,
+  `/clear`).
+- **Message Editing, Variants (Swipes) & Deletion**: persistent single-message edit, variant
+  branching/switching (`metadata.variants`), and explicit confirmed deletion via
+  `PATCH`/`DELETE /api/v1/conversations/:id/messages/:messageId`.
+- **Scoped Chat Themes**: `default`, `parchment`, `midnight`, and `forest` themes persisted in
+  `localStorage` (`narrative.chat-theme.v1`) and applied exclusively to the chat workspace via
+  `data-chat-theme`.
+
 ## Known Limitations
 
 - In-flight stream cancellation signals through `ActiveGenerationRegistry` are process-local (single

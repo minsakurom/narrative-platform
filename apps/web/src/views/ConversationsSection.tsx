@@ -8,17 +8,20 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import type {
-  AiGenerationDto,
-  AiStatusResponse,
-  CanonChangeDto,
-  CanonProposalDto,
-  CharacterDto,
-  ContinuityDto,
-  ConversationDto,
-  MessageDto,
-  NarrativeContextDto,
-  StoryDto,
+import {
+  parseCharacterCard,
+  parseQuickReplies,
+  type AiGenerationDto,
+  type AiStatusResponse,
+  type CanonChangeDto,
+  type CanonProposalDto,
+  type CharacterDto,
+  type ContinuityDto,
+  type ConversationDto,
+  type MessageDto,
+  type NarrativeContextDto,
+  type StoryDto,
+  type WorldDto,
 } from "@narrative/contracts";
 import { Badge, type BadgeTone } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -33,9 +36,22 @@ import { useToast } from "../components/Toast";
 import { mutationFailureView } from "../data/outcomes";
 import { useApiResource, type ApiResource } from "../data/useApiResource";
 import { formatTimestamp, shortenId } from "../format";
+import {
+  CHAT_THEMES,
+  loadChatTheme,
+  saveChatTheme,
+  type ChatTheme,
+} from "../preferences/chatTheme";
 import { useApp } from "../state/app-context";
+import { ChatWorkbench } from "./ChatWorkbench";
 import { ArchiveEntityDialog } from "./ManageDialogs";
 import { NarrativeContextDrawer } from "./NarrativeContextDrawer";
+import {
+  applyMessageEdit,
+  executeSlashCommand,
+  readMessageSwipes,
+  switchMessageVariant,
+} from "./chatCommands";
 import { orderContinuities } from "./continuityUi";
 import { InlineNotice, NoWorldState, PageHeader } from "./shared";
 import { t } from "../i18n";
@@ -113,15 +129,73 @@ function CanonChangeItem({
 function MessageBubble({
   message,
   character,
+  canEdit,
+  onUpdateMessage,
+  onDeleteMessage,
 }: {
   readonly message: MessageDto;
   readonly character: CharacterDto;
+  readonly canEdit: boolean;
+  readonly onUpdateMessage: (
+    messageId: string,
+    payload: { readonly content: string; readonly metadata: MessageDto["metadata"] },
+  ) => Promise<boolean>;
+  readonly onDeleteMessage: (messageId: string) => Promise<boolean>;
 }) {
+  const toast = useToast();
   const incomplete = message.metadata.incomplete === true;
   const genStatus =
     typeof message.metadata.generationStatus === "string"
       ? message.metadata.generationStatus
       : null;
+  const swipeState = readMessageSwipes(message);
+  const [editing, setEditing] = useState<"replace" | "append" | null>(null);
+  const [editText, setEditText] = useState(message.content);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  async function copyMessage(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      toast.notify({ tone: "success", title: t("Message copied") });
+    } catch {
+      toast.notify({ tone: "error", title: t("Could not copy the message") });
+    }
+  }
+
+  async function saveEdit(): Promise<void> {
+    if (editing === null || busy) return;
+    const trimmed = editText.trim();
+    if (trimmed.length === 0) return;
+    setBusy(true);
+    const payload = applyMessageEdit(message, trimmed, editing);
+    const ok = await onUpdateMessage(message.id, {
+      content: payload.content,
+      metadata: payload.metadata as MessageDto["metadata"],
+    });
+    setBusy(false);
+    if (ok) setEditing(null);
+  }
+
+  async function swipe(direction: -1 | 1): Promise<void> {
+    if (busy) return;
+    const payload = switchMessageVariant(message, direction);
+    if (payload === null) return;
+    setBusy(true);
+    await onUpdateMessage(message.id, {
+      content: payload.content,
+      metadata: payload.metadata as MessageDto["metadata"],
+    });
+    setBusy(false);
+  }
+
+  async function removeMessage(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    const ok = await onDeleteMessage(message.id);
+    setBusy(false);
+    if (ok) setConfirmDelete(false);
+  }
 
   return (
     <article
@@ -145,7 +219,134 @@ function MessageBubble({
           {formatTimestamp(message.createdAt)}
         </time>
       </header>
-      <p className="chat-message__content">{message.content}</p>
+      {editing !== null ? (
+        <div className="chat-message__editor">
+          <textarea
+            className="textarea"
+            aria-label={editing === "append" ? t("New message variant") : t("Edit message content")}
+            value={editText}
+            onChange={(event) => setEditText(event.target.value)}
+            rows={4}
+            maxLength={16_000}
+            disabled={busy}
+          />
+          <div className="chat-message__actions">
+            <Button
+              variant="primary"
+              size="sm"
+              loading={busy}
+              disabled={editText.trim().length === 0}
+              onClick={() => void saveEdit()}
+            >
+              {editing === "append" ? t("Save variant") : t("Save message")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setEditing(null);
+                setEditText(message.content);
+              }}
+            >
+              {t("Cancel")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="chat-message__content">{message.content}</p>
+      )}
+      {swipeState.swipes.length > 1 ? (
+        <div className="chat-message__swipes" data-testid="message-variants">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t("Previous variant")}
+            disabled={busy || swipeState.index <= 0}
+            onClick={() => void swipe(-1)}
+          >
+            ‹
+          </Button>
+          <span className="mono subtle">
+            {t("Variant {current}/{total}", {
+              current: swipeState.index + 1,
+              total: swipeState.swipes.length,
+            })}
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t("Next variant")}
+            disabled={busy || swipeState.index >= swipeState.swipes.length - 1}
+            onClick={() => void swipe(1)}
+          >
+            ›
+          </Button>
+        </div>
+      ) : null}
+      <footer className="chat-message__actions">
+        <Button variant="ghost" size="sm" icon="copy" onClick={() => void copyMessage()}>
+          {t("Copy")}
+        </Button>
+        {canEdit && editing === null ? (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="edit"
+              disabled={busy}
+              onClick={() => {
+                setEditText(message.content);
+                setEditing("replace");
+              }}
+            >
+              {t("Edit message")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="plus"
+              disabled={busy}
+              onClick={() => {
+                setEditText(message.content);
+                setEditing("append");
+              }}
+            >
+              {t("New variant")}
+            </Button>
+            {confirmDelete ? (
+              <>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  loading={busy}
+                  onClick={() => void removeMessage()}
+                >
+                  {t("Confirm delete message")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(false)}
+                >
+                  {t("Keep message")}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="close"
+                disabled={busy}
+                onClick={() => setConfirmDelete(true)}
+              >
+                {t("Delete message")}
+              </Button>
+            )}
+          </>
+        ) : null}
+      </footer>
     </article>
   );
 }
@@ -223,6 +424,7 @@ interface StreamingState {
 
 function ConversationThread({
   conversation,
+  world,
   worldName,
   continuity,
   continuities,
@@ -231,6 +433,8 @@ function ConversationThread({
   characters,
   stories,
   aiResource,
+  chatTheme,
+  onChatThemeChange,
   onSwitchContinuity,
   onReloadAi,
   onContextChanged,
@@ -238,8 +442,11 @@ function ConversationThread({
   onArchiveConversation,
   onRestoreConversation,
   onDeleteConversation,
+  onConversationUpdated,
+  onWorldUpdated,
 }: {
   readonly conversation: ConversationDto;
+  readonly world: WorldDto;
   readonly worldName: string;
   readonly continuity: ContinuityDto | null;
   readonly continuities: readonly ContinuityDto[];
@@ -248,6 +455,8 @@ function ConversationThread({
   readonly characters: readonly CharacterDto[];
   readonly stories: readonly StoryDto[];
   readonly aiResource: ApiResource<AiStatusResponse>;
+  readonly chatTheme: ChatTheme;
+  readonly onChatThemeChange: (theme: ChatTheme) => void;
   readonly onSwitchContinuity: (continuityId: string) => void;
   readonly onReloadAi: () => void;
   readonly onContextChanged: () => void;
@@ -255,6 +464,8 @@ function ConversationThread({
   readonly onArchiveConversation: (conversation: ConversationDto) => void;
   readonly onRestoreConversation: (conversation: ConversationDto) => void;
   readonly onDeleteConversation: (conversation: ConversationDto) => void;
+  readonly onConversationUpdated: (conversation: ConversationDto) => void;
+  readonly onWorldUpdated: (world: WorldDto) => void;
 }) {
   const app = useApp();
   const toast = useToast();
@@ -268,11 +479,19 @@ function ConversationThread({
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<CanonProposalDto | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [commandNotice, setCommandNotice] = useState<string | null>(null);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [greetingBusy, setGreetingBusy] = useState(false);
   const [proposalsOpen, setProposalsOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [contextData, setContextData] = useState<NarrativeContextDto | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   const [contextError, setContextError] = useState<string | null>(null);
+  const characterCard = useMemo(() => parseCharacterCard(character.metadata), [character.metadata]);
+  const quickReplies = useMemo(
+    () => parseQuickReplies(conversation.metadata),
+    [conversation.metadata],
+  );
 
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [messagesTotal, setMessagesTotal] = useState(0);
@@ -438,6 +657,43 @@ function ConversationThread({
     setActionError(mutationFailureView(error).message);
   }
 
+  async function syncConversationAfterMutation(): Promise<void> {
+    try {
+      const fresh = await app.client.getConversation(conversation.id);
+      onConversationUpdated(fresh);
+    } catch {
+      // The conversation list reload remains authoritative if this refresh fails.
+    }
+  }
+
+  async function sendMessageContent(
+    content: string,
+    messageRole: "user" | "assistant",
+  ): Promise<boolean> {
+    if (!active || sending || streaming !== null) return false;
+    setSending(true);
+    setActionError(null);
+    nearBottomRef.current = true;
+    setNearBottom(true);
+    try {
+      await app.client.appendConversationMessage(conversation.id, {
+        role: messageRole,
+        ...(messageRole === "assistant" ? { authorName: character.name } : {}),
+        content,
+      });
+      await loadLatestMessages();
+      onContextChanged();
+      if (contextOpen) void loadContext();
+      await syncConversationAfterMutation();
+      return true;
+    } catch (error) {
+      reportError(error);
+      return false;
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function handleSend(event?: FormEvent): Promise<void> {
     event?.preventDefault();
     const content = draft.trim();
@@ -446,25 +702,116 @@ function ConversationThread({
       return;
     }
     if (!active || sending || streaming !== null) return;
-    setSending(true);
+    const command = executeSlashCommand(content);
+    if (command !== null) {
+      setActionError(null);
+      if (command.kind === "notice") {
+        setCommandNotice(command.message);
+        return;
+      }
+      if (command.kind === "clear") {
+        setDraft("");
+        setCommandNotice(t("Composer cleared."));
+        return;
+      }
+      setCommandNotice(null);
+      const sent = await sendMessageContent(command.content, command.role);
+      if (sent) setDraft("");
+      return;
+    }
+    setCommandNotice(null);
+    const sent = await sendMessageContent(content, role);
+    if (sent) setDraft("");
+  }
+
+  async function handleUpdateMessage(
+    messageId: string,
+    payload: { readonly content: string; readonly metadata: MessageDto["metadata"] },
+  ): Promise<boolean> {
+    if (!active || sending || streaming !== null) return false;
+    setActionError(null);
+    try {
+      const updated = await app.client.updateConversationMessage(
+        conversation.id,
+        messageId,
+        payload,
+      );
+      setMessages((prev) => prev.map((message) => (message.id === messageId ? updated : message)));
+      onContextChanged();
+      if (contextOpen) void loadContext();
+      await syncConversationAfterMutation();
+      return true;
+    } catch (error) {
+      reportError(error);
+      return false;
+    }
+  }
+
+  async function handleDeleteMessage(messageId: string): Promise<boolean> {
+    if (!active || sending || streaming !== null) return false;
+    setActionError(null);
+    try {
+      await app.client.deleteConversationMessage(conversation.id, messageId);
+      setMessages((prev) => prev.filter((message) => message.id !== messageId));
+      setMessagesTotal((prev) => Math.max(0, prev - 1));
+      proposals.reload();
+      onContextChanged();
+      if (contextOpen) void loadContext();
+      await syncConversationAfterMutation();
+      return true;
+    } catch (error) {
+      reportError(error);
+      return false;
+    }
+  }
+
+  async function handleInsertGreeting(): Promise<void> {
+    if (!active || greetingBusy || sending || streaming !== null) return;
+    const greeting = characterCard.firstMessage.trim();
+    if (greeting.length === 0) return;
+    setGreetingBusy(true);
     setActionError(null);
     nearBottomRef.current = true;
     setNearBottom(true);
     try {
-      await app.client.appendConversationMessage(conversation.id, {
-        role,
-        ...(role === "assistant" ? { authorName: character.name } : {}),
-        content,
+      const created = await app.client.appendConversationMessage(conversation.id, {
+        role: "assistant",
+        authorName: character.name,
+        content: greeting,
       });
-      setDraft("");
-      await loadLatestMessages();
+      setMessages((prev) => mergeChronologicalMessages(prev, [created]));
+      setMessagesTotal((prev) => prev + 1);
+      setLoadedFromLatestCount((prev) => prev + 1);
       onContextChanged();
       if (contextOpen) void loadContext();
+      await syncConversationAfterMutation();
     } catch (error) {
       reportError(error);
     } finally {
-      setSending(false);
+      setGreetingBusy(false);
     }
+  }
+
+  async function handleQuickReply(content: string): Promise<void> {
+    if (!active || sending || streaming !== null) return;
+    if (content.trimStart().startsWith("/")) {
+      const outcome = executeSlashCommand(content);
+      if (outcome === null) return;
+      if (outcome.kind === "notice") {
+        setCommandNotice(outcome.message);
+        return;
+      }
+      if (outcome.kind === "clear") {
+        setDraft("");
+        setCommandNotice(t("Composer cleared."));
+        return;
+      }
+      setCommandNotice(null);
+      await sendMessageContent(outcome.content, outcome.role);
+      return;
+    }
+    setCommandNotice(null);
+    setDraft(content);
   }
 
   async function handleGenerate(): Promise<void> {
@@ -533,6 +880,7 @@ function ConversationThread({
       generations.reload();
       onContextChanged();
       if (contextOpen) void loadContext();
+      await syncConversationAfterMutation();
 
       if (terminal === null && !abortController.signal.aborted) {
         setActionError(t("The AI reply stream ended unexpectedly."));
@@ -625,459 +973,538 @@ function ConversationThread({
   }
 
   return (
-    <section
-      className="chat-panel"
-      aria-label={t("Conversation {title}", { title: conversation.title })}
+    <div
+      className="chat-workbench-layout"
+      data-chat-theme={chatTheme}
+      data-workbench={workbenchOpen ? "true" : undefined}
     >
-      <header className="chat-panel__header">
-        <div className="chat-panel__identity">
-          <CharacterPortrait character={character} size="md" />
-          <div className="chat-panel__heading">
-            <p className="eyebrow">{t("Roleplay conversation")}</p>
-            <h2 className="editorial">{conversation.title}</h2>
-            <p className="chat-panel__context subtle">
-              {t("World context")}: <strong>{worldName}</strong> · {t("Character")}:{" "}
-              <strong>{character.name}</strong> · {t("Story")}:{" "}
-              <strong>{story?.name ?? t("None")}</strong>
-            </p>
-            <p className="chat-panel__context subtle" data-testid="active-continuity">
-              {t("Narrative reality")}:{" "}
-              <strong>{continuity?.name ?? shortenId(conversation.continuityId)}</strong> ·{" "}
-              {continuity !== null
-                ? continuity.type === "main"
-                  ? t("Main reality")
-                  : t("Branch reality ({type})", { type: t(continuity.type) })
-                : t("Continuity record pending")}
-              {continuity !== null && continuity.status !== "active"
-                ? ` · ${t(continuity.status)}`
-                : ""}
-            </p>
-            {continuity !== null ? (
-              <p className="chat-panel__context subtle" data-testid="active-continuity-policy">
-                {t("Memory policy")}:{" "}
-                {t("Individual {state}", {
-                  state: continuity.memoryPolicy.individualMemory ? t("on") : t("off"),
-                })}{" "}
-                ·{" "}
-                {t("Collective {state}", {
-                  state: continuity.memoryPolicy.collectiveMemory ? t("on") : t("off"),
-                })}{" "}
-                ·{" "}
-                {t("Cross-conversation {state}", {
-                  state: continuity.memoryPolicy.crossConversationRetrieval ? t("on") : t("off"),
-                })}
+      <section
+        className="chat-panel"
+        aria-label={t("Conversation {title}", { title: conversation.title })}
+      >
+        <header className="chat-panel__header">
+          <div className="chat-panel__identity">
+            <CharacterPortrait character={character} size="md" />
+            <div className="chat-panel__heading">
+              <p className="eyebrow">{t("Roleplay conversation")}</p>
+              <h2 className="editorial">{conversation.title}</h2>
+              <p className="chat-panel__context subtle">
+                {t("World context")}: <strong>{worldName}</strong> · {t("Character")}:{" "}
+                <strong>{character.name}</strong> · {t("Story")}:{" "}
+                <strong>{story?.name ?? t("None")}</strong>
               </p>
-            ) : null}
+              <p className="chat-panel__context subtle" data-testid="active-continuity">
+                {t("Narrative reality")}:{" "}
+                <strong>{continuity?.name ?? shortenId(conversation.continuityId)}</strong> ·{" "}
+                {continuity !== null
+                  ? continuity.type === "main"
+                    ? t("Main reality")
+                    : t("Branch reality ({type})", { type: t(continuity.type) })
+                  : t("Continuity record pending")}
+                {continuity !== null && continuity.status !== "active"
+                  ? ` · ${t(continuity.status)}`
+                  : ""}
+              </p>
+              {continuity !== null ? (
+                <p className="chat-panel__context subtle" data-testid="active-continuity-policy">
+                  {t("Memory policy")}:{" "}
+                  {t("Individual {state}", {
+                    state: continuity.memoryPolicy.individualMemory ? t("on") : t("off"),
+                  })}{" "}
+                  ·{" "}
+                  {t("Collective {state}", {
+                    state: continuity.memoryPolicy.collectiveMemory ? t("on") : t("off"),
+                  })}{" "}
+                  ·{" "}
+                  {t("Cross-conversation {state}", {
+                    state: continuity.memoryPolicy.crossConversationRetrieval ? t("on") : t("off"),
+                  })}
+                </p>
+              ) : null}
+            </div>
           </div>
-        </div>
-        <div className="chat-panel__controls">
-          <div className="badge-row">
-            <Badge tone={active ? "sage" : "terracotta"}>{t(conversation.status)}</Badge>
-            {continuity !== null ? (
-              <Badge tone={continuity.type === "main" ? "sage" : "bronze"}>
-                {continuity.type === "main"
-                  ? t("Main reality")
-                  : t("Branch reality ({type})", { type: t(continuity.type) })}
+          <div className="chat-panel__controls">
+            <div className="badge-row">
+              <Badge tone={active ? "sage" : "terracotta"}>{t(conversation.status)}</Badge>
+              {continuity !== null ? (
+                <Badge tone={continuity.type === "main" ? "sage" : "bronze"}>
+                  {continuity.type === "main"
+                    ? t("Main reality")
+                    : t("Branch reality ({type})", { type: t(continuity.type) })}
+                </Badge>
+              ) : null}
+              <Badge>
+                {t("record v")}
+                {conversation.version}
               </Badge>
-            ) : null}
-            <Badge>
-              {t("record v")}
-              {conversation.version}
-            </Badge>
-            {aiStatus !== null && aiStatus.configured ? (
-              <Badge tone="bronze">{aiStatus.model ?? t("Configured")}</Badge>
-            ) : (
-              <Badge tone="neutral">{t("Manual mode")}</Badge>
-            )}
-          </div>
-          <div className="row-actions">
-            {continuities.length > 0 ? (
-              <label className="field chat-continuity-switch">
-                <span className="field__label">{t("Change continuity")}</span>
+              {aiStatus !== null && aiStatus.configured ? (
+                <Badge tone="bronze">{aiStatus.model ?? t("Configured")}</Badge>
+              ) : (
+                <Badge tone="neutral">{t("Manual mode")}</Badge>
+              )}
+            </div>
+            <div className="row-actions">
+              <label className="field chat-theme-switch">
+                <span className="field__label">{t("Chat theme")}</span>
                 <select
                   className="select"
-                  name="threadContinuity"
-                  aria-label={t("Change continuity")}
-                  value={conversation.continuityId}
-                  onChange={(event) => onSwitchContinuity(event.target.value)}
+                  name="chatTheme"
+                  aria-label={t("Chat theme")}
+                  value={chatTheme}
+                  onChange={(event) => onChatThemeChange(event.target.value as ChatTheme)}
                 >
-                  {continuities.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {t(item.type)}
-                      {item.status === "archived" ? ` · ${t("archived")}` : ""}
+                  {CHAT_THEMES.map((theme) => (
+                    <option key={theme} value={theme}>
+                      {t(theme)}
                     </option>
                   ))}
-                  {!continuities.some((item) => item.id === conversation.continuityId) ? (
-                    <option value={conversation.continuityId}>
-                      {shortenId(conversation.continuityId)}
-                    </option>
-                  ) : null}
                 </select>
               </label>
-            ) : null}
-            {active ? (
               <Button
-                variant={contextOpen ? "secondary" : "ghost"}
+                variant={workbenchOpen ? "secondary" : "ghost"}
                 size="sm"
-                icon="layers"
-                onClick={() => setContextOpen((open) => !open)}
+                icon="character"
+                aria-expanded={workbenchOpen}
+                onClick={() => setWorkbenchOpen((open) => !open)}
               >
-                {contextOpen ? t("Hide context") : t("Context & memory")}
+                {workbenchOpen ? t("Hide workbench") : t("Workbench")}
               </Button>
-            ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="edit"
-              onClick={() => onEditConversation(conversation)}
-            >
-              {t("Edit")}
-            </Button>
-            {active ? (
+              {continuities.length > 0 ? (
+                <label className="field chat-continuity-switch">
+                  <span className="field__label">{t("Change continuity")}</span>
+                  <select
+                    className="select"
+                    name="threadContinuity"
+                    aria-label={t("Change continuity")}
+                    value={conversation.continuityId}
+                    onChange={(event) => onSwitchContinuity(event.target.value)}
+                  >
+                    {continuities.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} · {t(item.type)}
+                        {item.status === "archived" ? ` · ${t("archived")}` : ""}
+                      </option>
+                    ))}
+                    {!continuities.some((item) => item.id === conversation.continuityId) ? (
+                      <option value={conversation.continuityId}>
+                        {shortenId(conversation.continuityId)}
+                      </option>
+                    ) : null}
+                  </select>
+                </label>
+              ) : null}
+              {active ? (
+                <Button
+                  variant={contextOpen ? "secondary" : "ghost"}
+                  size="sm"
+                  icon="layers"
+                  onClick={() => setContextOpen((open) => !open)}
+                >
+                  {contextOpen ? t("Hide context") : t("Context & memory")}
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 size="sm"
-                icon="archive"
-                onClick={() => onArchiveConversation(conversation)}
+                icon="edit"
+                onClick={() => onEditConversation(conversation)}
               >
-                {t("Archive (verb)")}
+                {t("Edit")}
               </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="refresh"
-                onClick={() => onRestoreConversation(conversation)}
-              >
-                {t("Restore")}
-              </Button>
-            )}
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="close"
-              onClick={() => onDeleteConversation(conversation)}
-            >
-              {t("Delete")}
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      {conversation.scene.length > 0 ? (
-        <div className="chat-scene">
-          <p className="eyebrow">{t("Scene")}</p>
-          <p>{conversation.scene}</p>
-        </div>
-      ) : null}
-
-      {contextOpen && active ? (
-        <NarrativeContextDrawer
-          context={contextData}
-          loading={contextLoading}
-          error={contextError}
-          characterNames={characterNames}
-          storyNames={storyNames}
-          onRefresh={() => void loadContext()}
-        />
-      ) : null}
-
-      {!active ? (
-        <InlineNotice tone="warning" title={t("Archived conversation")}>
-          {t(
-            "This conversation is archived and excluded from narrative memory retrieval. Restore it to continue chatting or recover history.",
-          )}
-        </InlineNotice>
-      ) : null}
-
-      {showInterruptedNotice && latestGeneration !== null ? (
-        <InlineNotice
-          tone="warning"
-          title={
-            latestGeneration.status === "interrupted"
-              ? t("Previous AI generation was interrupted")
-              : t("Last AI generation did not complete")
-          }
-        >
-          <p>
-            {latestGeneration.errorMessage ??
-              t(
-                "The previous reply stopped before completing. Any saved fragment remains preserved in the thread.",
+              {active ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="archive"
+                  onClick={() => onArchiveConversation(conversation)}
+                >
+                  {t("Archive (verb)")}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="refresh"
+                  onClick={() => onRestoreConversation(conversation)}
+                >
+                  {t("Restore")}
+                </Button>
               )}
-          </p>
-          {active && aiConfigured ? (
-            <Button variant="secondary" size="sm" onClick={() => void handleGenerate()}>
-              {t("Retry AI reply")}
-            </Button>
-          ) : null}
-        </InlineNotice>
-      ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="close"
+                onClick={() => onDeleteConversation(conversation)}
+              >
+                {t("Delete")}
+              </Button>
+            </div>
+          </div>
+        </header>
 
-      <div
-        className="chat-messages"
-        ref={messagesContainerRef}
-        onScroll={handleMessagesScroll}
-        aria-live="polite"
-      >
-        {hasOlderMessages ? (
-          <div className="chat-messages__older">
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={loadingOlder}
-              onClick={() => void handleLoadOlder()}
-            >
-              {t("Load older messages ({remaining} remaining)", {
-                remaining: messagesTotal - messages.length,
-              })}
-            </Button>
+        {conversation.scene.length > 0 ? (
+          <div className="chat-scene">
+            <p className="eyebrow">{t("Scene")}</p>
+            <p>{conversation.scene}</p>
           </div>
         ) : null}
-        {messagesStatus === "loading" ? (
-          <LoadingState label={t("Loading messages.")} compact />
-        ) : null}
-        {messagesStatus === "error" && messagesError !== null ? (
-          <ErrorState
-            title={t("Messages unavailable")}
-            message={messagesError}
-            onRetry={() => void loadLatestMessages()}
+
+        {contextOpen && active ? (
+          <NarrativeContextDrawer
+            context={contextData}
+            loading={contextLoading}
+            error={contextError}
+            characterNames={characterNames}
+            storyNames={storyNames}
+            onRefresh={() => void loadContext()}
           />
         ) : null}
-        {messagesStatus === "success" && messages.length === 0 && streaming === null ? (
-          <p className="chat-messages__empty subtle">
+
+        {!active ? (
+          <InlineNotice tone="warning" title={t("Archived conversation")}>
             {t(
-              "No messages yet. Start the scene by writing as yourself or as the character; manual roleplay writing does not require AI.",
+              "This conversation is archived and excluded from narrative memory retrieval. Restore it to continue chatting or recover history.",
             )}
-          </p>
+          </InlineNotice>
         ) : null}
-        {messages.map((message) => (
-          <MessageBubble key={message.id} message={message} character={character} />
-        ))}
-        {streaming !== null ? (
-          <article
-            className="chat-message chat-message--streaming"
-            data-role="assistant"
-            data-testid="conversation-streaming-message"
+
+        {showInterruptedNotice && latestGeneration !== null ? (
+          <InlineNotice
+            tone="warning"
+            title={
+              latestGeneration.status === "interrupted"
+                ? t("Previous AI generation was interrupted")
+                : t("Last AI generation did not complete")
+            }
           >
-            <header className="chat-message__meta">
-              <CharacterPortrait character={character} size="sm" />
-              <span className="chat-message__author">{character.name}</span>
-              <Badge tone="bronze" dot>
-                {streaming.transport === "non_stream"
-                  ? t("Waiting for reply")
-                  : t("Streaming reply")}
-              </Badge>
-            </header>
-            <p className="chat-message__content">
-              {streaming.content.length > 0
-                ? streaming.content
-                : t("Contacting active AI provider…")}
+            <p>
+              {latestGeneration.errorMessage ??
+                t(
+                  "The previous reply stopped before completing. Any saved fragment remains preserved in the thread.",
+                )}
             </p>
-          </article>
-        ) : null}
-      </div>
-
-      {!nearBottom ? (
-        <div className="chat-jump-row">
-          <Button variant="secondary" size="sm" onClick={scrollToLatest}>
-            {t("Jump to latest")}
-          </Button>
-        </div>
-      ) : null}
-
-      <section className="chat-proposals" aria-label={t("Canon proposals")}>
-        <div className="chat-proposals__header">
-          <div>
-            <p className="eyebrow">{t("Canon proposals")}</p>
-            <p className="subtle">
-              {pendingCount > 0
-                ? t("{count} proposal(s) await your explicit confirmation.", {
-                    count: pendingCount,
-                  })
-                : t("No canon proposal is pending confirmation.")}
-            </p>
-          </div>
-          <div className="row-actions">
-            {proposals.state.status === "success" ? (
-              <Button variant="ghost" size="sm" icon="refresh" onClick={proposals.reload}>
-                {t("Refresh")}
+            {active && aiConfigured ? (
+              <Button variant="secondary" size="sm" onClick={() => void handleGenerate()}>
+                {t("Retry AI reply")}
               </Button>
             ) : null}
-            <Button variant="ghost" size="sm" onClick={() => setProposalsOpen((open) => !open)}>
-              {proposalsOpen || pendingCount > 0 ? t("Collapse") : t("Show proposals")}
+          </InlineNotice>
+        ) : null}
+
+        <div
+          className="chat-messages"
+          ref={messagesContainerRef}
+          onScroll={handleMessagesScroll}
+          aria-live="polite"
+        >
+          {hasOlderMessages ? (
+            <div className="chat-messages__older">
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={loadingOlder}
+                onClick={() => void handleLoadOlder()}
+              >
+                {t("Load older messages ({remaining} remaining)", {
+                  remaining: messagesTotal - messages.length,
+                })}
+              </Button>
+            </div>
+          ) : null}
+          {messagesStatus === "loading" ? (
+            <LoadingState label={t("Loading messages.")} compact />
+          ) : null}
+          {messagesStatus === "error" && messagesError !== null ? (
+            <ErrorState
+              title={t("Messages unavailable")}
+              message={messagesError}
+              onRetry={() => void loadLatestMessages()}
+            />
+          ) : null}
+          {messagesStatus === "success" && messages.length === 0 && streaming === null ? (
+            <p className="chat-messages__empty subtle">
+              {t(
+                "No messages yet. Start the scene by writing as yourself or as the character; manual roleplay writing does not require AI.",
+              )}
+            </p>
+          ) : null}
+          {messages.map((message) => (
+            <MessageBubble
+              key={message.id}
+              message={message}
+              character={character}
+              canEdit={active && !sending && streaming === null}
+              onUpdateMessage={handleUpdateMessage}
+              onDeleteMessage={handleDeleteMessage}
+            />
+          ))}
+          {streaming !== null ? (
+            <article
+              className="chat-message chat-message--streaming"
+              data-role="assistant"
+              data-testid="conversation-streaming-message"
+            >
+              <header className="chat-message__meta">
+                <CharacterPortrait character={character} size="sm" />
+                <span className="chat-message__author">{character.name}</span>
+                <Badge tone="bronze" dot>
+                  {streaming.transport === "non_stream"
+                    ? t("Waiting for reply")
+                    : t("Streaming reply")}
+                </Badge>
+              </header>
+              <p className="chat-message__content">
+                {streaming.content.length > 0
+                  ? streaming.content
+                  : t("Contacting active AI provider…")}
+              </p>
+            </article>
+          ) : null}
+        </div>
+
+        {!nearBottom ? (
+          <div className="chat-jump-row">
+            <Button variant="secondary" size="sm" onClick={scrollToLatest}>
+              {t("Jump to latest")}
             </Button>
           </div>
-        </div>
-        {proposalsOpen || pendingCount > 0 ? (
-          <>
-            {proposals.state.status === "loading" ? (
-              <LoadingState label={t("Loading canon proposals.")} compact />
-            ) : null}
-            {proposals.state.status === "error" ? (
-              <ErrorState
-                title={t("Canon proposals unavailable")}
-                message={proposals.state.error.message}
-                onRetry={proposals.reload}
-              />
-            ) : null}
-            {proposals.state.status === "success" && proposalItems.length === 0 ? (
+        ) : null}
+
+        <section className="chat-proposals" aria-label={t("Canon proposals")}>
+          <div className="chat-proposals__header">
+            <div>
+              <p className="eyebrow">{t("Canon proposals")}</p>
               <p className="subtle">
-                {t(
-                  "Canon changes proposed by the AI appear here. Nothing changes in the world, characters or stories until you confirm a proposal.",
-                )}
+                {pendingCount > 0
+                  ? t("{count} proposal(s) await your explicit confirmation.", {
+                      count: pendingCount,
+                    })
+                  : t("No canon proposal is pending confirmation.")}
               </p>
-            ) : null}
-            {proposalItems.map((proposal) => (
-              <ProposalCard
-                key={proposal.id}
-                proposal={proposal}
-                characterNames={characterNames}
-                storyNames={storyNames}
-                resolving={resolvingId === proposal.id}
-                onConfirm={setConfirming}
-                onReject={(item) => void handleReject(item)}
+            </div>
+            <div className="row-actions">
+              {proposals.state.status === "success" ? (
+                <Button variant="ghost" size="sm" icon="refresh" onClick={proposals.reload}>
+                  {t("Refresh")}
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={() => setProposalsOpen((open) => !open)}>
+                {proposalsOpen || pendingCount > 0 ? t("Collapse") : t("Show proposals")}
+              </Button>
+            </div>
+          </div>
+          {proposalsOpen || pendingCount > 0 ? (
+            <>
+              {proposals.state.status === "loading" ? (
+                <LoadingState label={t("Loading canon proposals.")} compact />
+              ) : null}
+              {proposals.state.status === "error" ? (
+                <ErrorState
+                  title={t("Canon proposals unavailable")}
+                  message={proposals.state.error.message}
+                  onRetry={proposals.reload}
+                />
+              ) : null}
+              {proposals.state.status === "success" && proposalItems.length === 0 ? (
+                <p className="subtle">
+                  {t(
+                    "Canon changes proposed by the AI appear here. Nothing changes in the world, characters or stories until you confirm a proposal.",
+                  )}
+                </p>
+              ) : null}
+              {proposalItems.map((proposal) => (
+                <ProposalCard
+                  key={proposal.id}
+                  proposal={proposal}
+                  characterNames={characterNames}
+                  storyNames={storyNames}
+                  resolving={resolvingId === proposal.id}
+                  onConfirm={setConfirming}
+                  onReject={(item) => void handleReject(item)}
+                />
+              ))}
+            </>
+          ) : null}
+        </section>
+
+        <div className="chat-ai">
+          {aiResource.state.status === "loading" ? (
+            <p className="subtle">{t("Checking AI provider status.")}</p>
+          ) : null}
+          {aiResource.state.status === "error" ? (
+            <InlineNotice tone="warning" title={t("AI status unavailable")}>
+              <p>{aiResource.state.error.message}</p>
+              <Button variant="ghost" size="sm" onClick={onReloadAi}>
+                {t("Retry")}
+              </Button>
+            </InlineNotice>
+          ) : null}
+          {aiStatus !== null && aiStatus.configured ? (
+            <InlineNotice tone="info" title={t("AI reply provider ready")}>
+              {t(
+                "Model {model} uses layered character, world, canon and non-canon narrative memory. Proposed canon edits stay pending until you confirm them.",
+                { model: aiStatus.model ?? "unknown" },
+              )}
+            </InlineNotice>
+          ) : null}
+          {aiStatus !== null && !aiStatus.configured ? (
+            <InlineNotice tone="info" title={t("AI reply generation is not configured")}>
+              {t(
+                "Manual roleplay writing remains available. Configure an AI provider in Settings → AI to enable AI-assisted replies.",
+              )}
+            </InlineNotice>
+          ) : null}
+        </div>
+
+        {actionError !== null ? (
+          <InlineNotice tone="error" title={t("Conversation action failed")}>
+            {actionError}
+          </InlineNotice>
+        ) : null}
+
+        {commandNotice !== null ? (
+          <InlineNotice tone="info" title={t("Command")}>
+            {commandNotice}
+          </InlineNotice>
+        ) : null}
+
+        {quickReplies.length > 0 ? (
+          <div className="chat-quick-replies" aria-label={t("Quick replies")}>
+            <p className="eyebrow">{t("Quick replies")}</p>
+            <div className="chat-quick-replies__buttons">
+              {quickReplies.map((reply) => (
+                <Button
+                  key={reply.id}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!active || sending || streaming !== null}
+                  onClick={() => void handleQuickReply(reply.content)}
+                >
+                  {reply.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <form className="chat-composer" onSubmit={(event) => void handleSend(event)}>
+          <div className="chat-composer__controls">
+            <label className="field chat-composer__role">
+              <span className="field__label">{t("Write as")}</span>
+              <select
+                className="select"
+                name="messageRole"
+                value={role}
+                onChange={(event) => setRole(event.target.value as "user" | "assistant")}
+                disabled={!active || sending || streaming !== null}
+              >
+                <option value="user">{t("You")}</option>
+                <option value="assistant">{character.name}</option>
+              </select>
+            </label>
+            <label className="field chat-composer__input">
+              <span className="field__label">{t("Message")}</span>
+              <textarea
+                className="textarea"
+                name="content"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={handleComposerKeyDown}
+                rows={4}
+                maxLength={16_000}
+                placeholder={t("Write the next line of the scene...")}
+                disabled={!active || sending || streaming !== null}
               />
-            ))}
-          </>
+            </label>
+          </div>
+          <div className="chat-composer__actions">
+            <p className="subtle chat-composer__hint">
+              {t(
+                "Enter sends manually · Shift+Enter inserts a new line · Ctrl+Enter sends and requests AI reply.",
+              )}
+            </p>
+            <div className="chat-composer__buttons">
+              <Button
+                type="submit"
+                variant="secondary"
+                icon="plus"
+                loading={sending}
+                disabled={!active || streaming !== null || draft.trim().length === 0}
+              >
+                {t("Send message")}
+              </Button>
+              {streaming !== null ? (
+                <Button
+                  variant="danger"
+                  icon="close"
+                  loading={cancelling}
+                  onClick={() => void handleCancelGeneration()}
+                >
+                  {t("Cancel generation")}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  icon="character"
+                  disabled={!active || sending || !aiConfigured}
+                  onClick={() => void handleGenerate()}
+                >
+                  {draft.trim().length > 0
+                    ? t("Send and generate AI reply")
+                    : t("Generate AI reply")}
+                </Button>
+              )}
+            </div>
+          </div>
+        </form>
+
+        {confirming !== null ? (
+          <FormDialog
+            open
+            title={t("Confirm canon changes")}
+            description={t(
+              "Confirming applies every proposed change to the stored canon of this world. This is the explicit confirmation step; nothing has been applied yet.",
+            )}
+            submitLabel={t("Apply canon changes")}
+            size="lg"
+            onClose={() => setConfirming(null)}
+            onSubmit={() => handleConfirm(confirming)}
+          >
+            <InlineNotice tone="warning" title={t("Review before applying")}>
+              {t("Characters, stories and world canon will be updated in one transaction.")}
+            </InlineNotice>
+            <div>
+              <p className="eyebrow">{t("Proposal summary")}</p>
+              <p className="editorial confirm-proposal__summary">{confirming.summary}</p>
+            </div>
+            <ul className="canon-change-list">
+              {confirming.changes.map((change, index) => (
+                <CanonChangeItem
+                  key={`${confirming.id}-${index}`}
+                  change={change}
+                  characterNames={characterNames}
+                  storyNames={storyNames}
+                />
+              ))}
+            </ul>
+          </FormDialog>
         ) : null}
       </section>
-
-      <div className="chat-ai">
-        {aiResource.state.status === "loading" ? (
-          <p className="subtle">{t("Checking AI provider status.")}</p>
-        ) : null}
-        {aiResource.state.status === "error" ? (
-          <InlineNotice tone="warning" title={t("AI status unavailable")}>
-            <p>{aiResource.state.error.message}</p>
-            <Button variant="ghost" size="sm" onClick={onReloadAi}>
-              {t("Retry")}
-            </Button>
-          </InlineNotice>
-        ) : null}
-        {aiStatus !== null && aiStatus.configured ? (
-          <InlineNotice tone="info" title={t("AI reply provider ready")}>
-            {t(
-              "Model {model} uses layered character, world, canon and non-canon narrative memory. Proposed canon edits stay pending until you confirm them.",
-              { model: aiStatus.model ?? "unknown" },
-            )}
-          </InlineNotice>
-        ) : null}
-        {aiStatus !== null && !aiStatus.configured ? (
-          <InlineNotice tone="info" title={t("AI reply generation is not configured")}>
-            {t(
-              "Manual roleplay writing remains available. Configure an AI provider in Settings → AI to enable AI-assisted replies.",
-            )}
-          </InlineNotice>
-        ) : null}
-      </div>
-
-      {actionError !== null ? (
-        <InlineNotice tone="error" title={t("Conversation action failed")}>
-          {actionError}
-        </InlineNotice>
+      {workbenchOpen ? (
+        <ChatWorkbench
+          conversation={conversation}
+          character={character}
+          world={world}
+          active={active}
+          hasMessages={messagesTotal > 0 || messages.length > 0}
+          greetingBusy={greetingBusy}
+          onInsertGreeting={() => void handleInsertGreeting()}
+          onConversationUpdated={onConversationUpdated}
+          onWorldUpdated={onWorldUpdated}
+        />
       ) : null}
-
-      <form className="chat-composer" onSubmit={(event) => void handleSend(event)}>
-        <div className="chat-composer__controls">
-          <label className="field chat-composer__role">
-            <span className="field__label">{t("Write as")}</span>
-            <select
-              className="select"
-              name="messageRole"
-              value={role}
-              onChange={(event) => setRole(event.target.value as "user" | "assistant")}
-              disabled={!active || sending || streaming !== null}
-            >
-              <option value="user">{t("You")}</option>
-              <option value="assistant">{character.name}</option>
-            </select>
-          </label>
-          <label className="field chat-composer__input">
-            <span className="field__label">{t("Message")}</span>
-            <textarea
-              className="textarea"
-              name="content"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={handleComposerKeyDown}
-              rows={4}
-              maxLength={16_000}
-              placeholder={t("Write the next line of the scene...")}
-              disabled={!active || sending || streaming !== null}
-            />
-          </label>
-        </div>
-        <div className="chat-composer__actions">
-          <p className="subtle chat-composer__hint">
-            {t(
-              "Enter sends manually · Shift+Enter inserts a new line · Ctrl+Enter sends and requests AI reply.",
-            )}
-          </p>
-          <div className="chat-composer__buttons">
-            <Button
-              type="submit"
-              variant="secondary"
-              icon="plus"
-              loading={sending}
-              disabled={!active || streaming !== null || draft.trim().length === 0}
-            >
-              {t("Send message")}
-            </Button>
-            {streaming !== null ? (
-              <Button
-                variant="danger"
-                icon="close"
-                loading={cancelling}
-                onClick={() => void handleCancelGeneration()}
-              >
-                {t("Cancel generation")}
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                icon="character"
-                disabled={!active || sending || !aiConfigured}
-                onClick={() => void handleGenerate()}
-              >
-                {draft.trim().length > 0 ? t("Send and generate AI reply") : t("Generate AI reply")}
-              </Button>
-            )}
-          </div>
-        </div>
-      </form>
-
-      {confirming !== null ? (
-        <FormDialog
-          open
-          title={t("Confirm canon changes")}
-          description={t(
-            "Confirming applies every proposed change to the stored canon of this world. This is the explicit confirmation step; nothing has been applied yet.",
-          )}
-          submitLabel={t("Apply canon changes")}
-          size="lg"
-          onClose={() => setConfirming(null)}
-          onSubmit={() => handleConfirm(confirming)}
-        >
-          <InlineNotice tone="warning" title={t("Review before applying")}>
-            {t("Characters, stories and world canon will be updated in one transaction.")}
-          </InlineNotice>
-          <div>
-            <p className="eyebrow">{t("Proposal summary")}</p>
-            <p className="editorial confirm-proposal__summary">{confirming.summary}</p>
-          </div>
-          <ul className="canon-change-list">
-            {confirming.changes.map((change, index) => (
-              <CanonChangeItem
-                key={`${confirming.id}-${index}`}
-                change={change}
-                characterNames={characterNames}
-                storyNames={storyNames}
-              />
-            ))}
-          </ul>
-        </FormDialog>
-      ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -1105,7 +1532,11 @@ function NewConversationDialog({
   const [continuityId, setContinuityId] = useState(defaultContinuityId);
   const [storyId, setStoryId] = useState("");
   const [scene, setScene] = useState("");
+  const [insertGreeting, setInsertGreeting] = useState(true);
   const activeContinuities = continuities.filter((continuity) => continuity.status === "active");
+  const selectedCharacter = characters.find((character) => character.id === characterId) ?? null;
+  const selectedCard =
+    selectedCharacter !== null ? parseCharacterCard(selectedCharacter.metadata) : null;
 
   async function submit(): Promise<FormSubmitResult> {
     const trimmedTitle = title.trim();
@@ -1122,7 +1553,7 @@ function NewConversationDialog({
       return { ok: false, message: t("Select an active continuity for the conversation.") };
     }
     try {
-      const created = await app.client.createConversation({
+      let created = await app.client.createConversation({
         worldId: app.selectedWorldId,
         continuityId,
         characterId,
@@ -1130,6 +1561,23 @@ function NewConversationDialog({
         title: trimmedTitle,
         scene: scene.trim(),
       });
+      if (
+        insertGreeting &&
+        selectedCharacter !== null &&
+        selectedCard !== null &&
+        selectedCard.firstMessage.length > 0
+      ) {
+        try {
+          await app.client.appendConversationMessage(created.id, {
+            role: "assistant",
+            authorName: selectedCharacter.name,
+            content: selectedCard.firstMessage,
+          });
+          created = await app.client.getConversation(created.id);
+        } catch {
+          // The conversation exists; the greeting can still be inserted from the workbench.
+        }
+      }
       toast.notify({
         tone: "success",
         title: t("Conversation created"),
@@ -1230,6 +1678,19 @@ function NewConversationDialog({
           placeholder={t("Where and when does this conversation begin?")}
         />
       </label>
+      {selectedCard !== null && selectedCard.firstMessage.length > 0 ? (
+        <label className="toggle-field">
+          <input
+            type="checkbox"
+            name="insertGreeting"
+            checked={insertGreeting}
+            onChange={(event) => setInsertGreeting(event.target.checked)}
+          />
+          <span>
+            <span className="toggle-field__label">{t("Start with character greeting")}</span>
+          </span>
+        </label>
+      ) : null}
     </FormDialog>
   );
 }
@@ -1342,7 +1803,34 @@ export function ConversationsSection({
 }: ConversationsSectionProps = {}) {
   const app = useApp();
   const toast = useToast();
-  const { client, selectedWorld, selectedWorldId } = app;
+  const { client, selectedWorldId } = app;
+  const [chatTheme, setChatTheme] = useState<ChatTheme>(() =>
+    loadChatTheme(typeof window === "undefined" ? null : window.localStorage),
+  );
+  const [worldOverride, setWorldOverride] = useState<WorldDto | null>(null);
+  const [conversationOverrides, setConversationOverrides] = useState<
+    Readonly<Record<string, ConversationDto>>
+  >({});
+  const selectedWorld =
+    app.selectedWorld !== null &&
+    worldOverride !== null &&
+    worldOverride.id === app.selectedWorld.id &&
+    worldOverride.version >= app.selectedWorld.version
+      ? worldOverride
+      : app.selectedWorld;
+
+  function handleChatThemeChange(theme: ChatTheme): void {
+    setChatTheme(theme);
+    if (typeof window !== "undefined") {
+      saveChatTheme(window.localStorage, theme);
+    }
+  }
+
+  useEffect(() => {
+    setWorldOverride(null);
+    setConversationOverrides({});
+  }, [selectedWorldId]);
+
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [characterFilter, setCharacterFilter] = useState<string>(initialCharacterId ?? "all");
   const [continuityFilter, setContinuityFilter] = useState<string>("all");
@@ -1642,8 +2130,18 @@ export function ConversationsSection({
     if (orphaned.length > 0) groups.push({ continuity: null, conversations: orphaned });
     return groups;
   })();
-  const selectedConversation =
+  const baseSelectedConversation =
     allConversations.find((conversation) => conversation.id === selectedConversationId) ?? null;
+  const patchedSelectedConversation =
+    baseSelectedConversation !== null
+      ? conversationOverrides[baseSelectedConversation.id]
+      : undefined;
+  const selectedConversation =
+    baseSelectedConversation !== null &&
+    patchedSelectedConversation !== undefined &&
+    patchedSelectedConversation.version >= baseSelectedConversation.version
+      ? patchedSelectedConversation
+      : baseSelectedConversation;
   const selectedContinuity =
     continuities.find((continuity) => continuity.id === selectedConversation?.continuityId) ?? null;
   const selectedCharacter =
@@ -1966,6 +2464,7 @@ export function ConversationsSection({
               <ConversationThread
                 key={selectedConversation.id}
                 conversation={selectedConversation}
+                world={selectedWorld}
                 worldName={selectedWorld.name}
                 continuity={selectedContinuity}
                 continuities={continuities}
@@ -1973,6 +2472,8 @@ export function ConversationsSection({
                 story={selectedStory}
                 characters={characters}
                 stories={stories}
+                chatTheme={chatTheme}
+                onChatThemeChange={handleChatThemeChange}
                 onSwitchContinuity={handleSwitchContinuity}
                 aiResource={aiResource}
                 onReloadAi={aiResource.reload}
@@ -1983,11 +2484,19 @@ export function ConversationsSection({
                   setDeleteError(null);
                   setDeleting(conv);
                 }}
+                onConversationUpdated={(updated) => {
+                  setConversationOverrides((prev) => ({ ...prev, [updated.id]: updated }));
+                }}
+                onWorldUpdated={(updated) => {
+                  setWorldOverride(updated);
+                  app.reloadWorkspace();
+                }}
                 onContextChanged={() => {
                   app.reloadWorkspace();
                   charactersResource.reload();
                   storiesResource.reload();
                   continuitiesResource.reload();
+                  conversationsResource.reload();
                 }}
               />
             ) : null}
@@ -2028,7 +2537,8 @@ export function ConversationsSection({
           conversation={editing}
           stories={stories}
           onClose={() => setEditing(null)}
-          onUpdated={() => {
+          onUpdated={(updated) => {
+            setConversationOverrides((prev) => ({ ...prev, [updated.id]: updated }));
             setEditing(null);
             conversationsResource.reload();
           }}

@@ -44,6 +44,7 @@ import {
   restoreConversation,
   transitionSession,
   updateAiGenerationProgress,
+  updateMessage,
   updateNarrativeMemory,
   updateAiProvider,
   updateCharacter,
@@ -1902,6 +1903,72 @@ export function createPostgresRepositories(
         }),
       );
     },
+
+    update: (id, input) =>
+      capture("Message", () =>
+        runTx(async (tx) => {
+          const existing = await requireMessageRow(tx, id);
+          const conversation = await requireConversationRow(tx, existing.conversationId);
+          assertConversationActive(conversation);
+          await requireActiveContinuityRow(tx, conversation.worldId, conversation.continuityId);
+          const entity = updateMessage(existing, input);
+          const modifiedAt = clock?.now() ?? new Date().toISOString();
+          await tx
+            .update(pgMessagesTable)
+            .set({
+              content: entity.content,
+              metadataJson: entity.metadata,
+            })
+            .where(eq(pgMessagesTable.id, id));
+          const changed = await tx
+            .update(pgConversationsTable)
+            .set({ modifiedAt, version: conversation.version + 1 })
+            .where(
+              and(
+                eq(pgConversationsTable.id, conversation.id),
+                eq(pgConversationsTable.version, conversation.version),
+              ),
+            )
+            .returning({ id: pgConversationsTable.id });
+          if (changed.length === 0) {
+            throw domainError(
+              "CONFLICT",
+              `Conversation ${conversation.id} was modified concurrently`,
+            );
+          }
+          return entity;
+        }),
+      ),
+
+    remove: (id) =>
+      capture("Message", () =>
+        runTx(async (tx) => {
+          const existing = await requireMessageRow(tx, id);
+          const conversation = await requireConversationRow(tx, existing.conversationId);
+          assertConversationActive(conversation);
+          await requireActiveContinuityRow(tx, conversation.worldId, conversation.continuityId);
+          const modifiedAt = clock?.now() ?? new Date().toISOString();
+          await tx.delete(pgCanonProposalsTable).where(eq(pgCanonProposalsTable.messageId, id));
+          await tx.delete(pgMessagesTable).where(eq(pgMessagesTable.id, id));
+          const changed = await tx
+            .update(pgConversationsTable)
+            .set({ modifiedAt, version: conversation.version + 1 })
+            .where(
+              and(
+                eq(pgConversationsTable.id, conversation.id),
+                eq(pgConversationsTable.version, conversation.version),
+              ),
+            )
+            .returning({ id: pgConversationsTable.id });
+          if (changed.length === 0) {
+            throw domainError(
+              "CONFLICT",
+              `Conversation ${conversation.id} was modified concurrently`,
+            );
+          }
+          return existing;
+        }),
+      ),
   };
 
   const canonProposals: CanonProposalRepository = {

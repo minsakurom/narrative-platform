@@ -1,6 +1,6 @@
 {
   "name": "@narrative/event-system",
-  "version": "0.1.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Transactional event recording, causal sequencing integration, post-commit publication and log-backed replay for the Narrative Platform runtime.",

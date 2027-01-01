@@ -434,6 +434,41 @@
   box-shadow: 0 0 0 6px rgba(196, 181, 253, 0.28);
 }
 
+/* Chat-scoped appearance themes. Applied through a wrapper inside the chat view,
+   so global palette and Settings preferences remain untouched. */
+.chat-workbench-layout[data-chat-theme="parchment"] {
+  --chat-theme-surface: #f4ead7;
+  --chat-theme-sunken: #eadcc2;
+  --chat-theme-raised: #fbf4e6;
+  --chat-theme-border: #cdb893;
+  --chat-theme-text: #2f2416;
+  --chat-theme-muted: #6a563c;
+  --chat-theme-accent: #8a5a2b;
+  --chat-theme-accent-soft: #f0ddc3;
+}
+
+.chat-workbench-layout[data-chat-theme="midnight"] {
+  --chat-theme-surface: #101728;
+  --chat-theme-sunken: #080d18;
+  --chat-theme-raised: #18213a;
+  --chat-theme-border: #2b3b63;
+  --chat-theme-text: #e6ecff;
+  --chat-theme-muted: #9eadd4;
+  --chat-theme-accent: #7ea6ff;
+  --chat-theme-accent-soft: #1c2c52;
+}
+
+.chat-workbench-layout[data-chat-theme="forest"] {
+  --chat-theme-surface: #10241c;
+  --chat-theme-sunken: #081510;
+  --chat-theme-raised: #183126;
+  --chat-theme-border: #2d5441;
+  --chat-theme-text: #e4f3e9;
+  --chat-theme-muted: #9bbda8;
+  --chat-theme-accent: #7dc39b;
+  --chat-theme-accent-soft: #1b3a2c;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

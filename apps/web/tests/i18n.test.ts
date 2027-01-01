@@ -25,6 +25,7 @@ const INTENTIONALLY_IDENTICAL = new Set([
   "{type} {id}…",
   "Canon",
   "Global",
+  "Persona",
   "Narrative Platform",
   "Obsidian",
   "Basalt",

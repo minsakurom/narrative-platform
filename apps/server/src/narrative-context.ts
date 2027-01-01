@@ -1,3 +1,8 @@
+import {
+  parseCharacterCard,
+  parseRoleplayConfig,
+  selectLorebookEntries,
+} from "@narrative/contracts";
 import type { NarrativeContextDto, NarrativeMemoryDto } from "@narrative/contracts";
 import {
   assertContinuityActive,
@@ -598,6 +603,9 @@ export async function buildNarrativeContext(
     .join(" ");
   const queryText = `${conversation.title} ${conversation.scene} ${recentUserText}`;
   const queryTokens = new Set(tokenize(queryText));
+  const characterCard = parseCharacterCard(characterValue.metadata);
+  const lorebook = selectLorebookEntries(worldValue.metadata, queryText);
+  const roleplay = parseRoleplayConfig(conversation.metadata);
   const rankedOthers = otherMemories
     .map((memory) => ({ memory, score: scoreMemoryRelevance(memory, queryTokens) }))
     .filter((entry) => entry.score > 0)
@@ -852,6 +860,11 @@ export async function buildNarrativeContext(
     description: characterValue.description,
     personality: toJsonObject(characterValue.personality),
     currentState: toJsonObject(characterValue.currentState),
+    scenario: characterCard.scenario,
+    firstMessage: characterCard.firstMessage,
+    exampleDialogue: characterCard.exampleDialogue,
+    creatorNotes: characterCard.creatorNotes,
+    tags: [...characterCard.tags],
   };
   const layerB = {
     universeId: universeValue.id,
@@ -975,11 +988,40 @@ export async function buildNarrativeContext(
       content: message.content,
       createdAt: message.createdAt,
     })),
+    layerK_lorebook: {
+      entries: lorebook.map((entry) => ({
+        id: entry.id,
+        keys: [...entry.keys],
+        content: entry.content,
+        constant: entry.constant,
+        priority: entry.priority,
+      })),
+    },
+    layerL_roleplay: roleplay,
   };
+  const roleplayDirectives: string[] = [];
+  if (roleplay.preset.systemPrompt.length > 0) {
+    roleplayDirectives.push(`Prompt preset instruction: ${roleplay.preset.systemPrompt}`);
+  }
+  if (roleplay.persona.name.length > 0 || roleplay.persona.description.length > 0) {
+    const personaLabel = roleplay.persona.name.length > 0 ? `${roleplay.persona.name}: ` : "";
+    roleplayDirectives.push(
+      `Player persona: ${personaLabel}${roleplay.persona.description}`.trim(),
+    );
+  }
+  if (roleplay.preset.authorNote.length > 0) {
+    roleplayDirectives.push(`Author's note: ${roleplay.preset.authorNote}`);
+  }
+  if (lorebook.length > 0) {
+    roleplayDirectives.push(
+      `Active lorebook entries: ${lorebook.map((entry) => entry.content).join(" | ")}`,
+    );
+  }
   const promptText = [
     "Continue the roleplay conversation using only the layered narrative context below.",
     "Layer A is the active character identity, layer B the universe, layer C the world. Layer D is the active narrative continuity and its memory/canon policies. Layer E is confirmed canon only: world canon (when inherited), continuity canon (when allowed) and explicitly inherited canon snapshots; pending proposals are never included. Layer F is the current story and scene. Layer G contains relevant relationships.",
-    "Layer H is explicitly inherited memory: immutable snapshots with preserved provenance, never canon. Layer I is local and shared memory: the current conversation summary, relevant previous conversation summaries of the same character in the same continuity (when allowed), and explicitly shared collective memories (when enabled). Treat all of layer I as non-canon recollection, never as confirmed canon. Layer J is the current recent transcript.",
+    "Layer H is explicitly inherited memory: immutable snapshots with preserved provenance, never canon. Layer I is local and shared memory: the current conversation summary, relevant previous conversation summaries of the same character in the same continuity (when allowed), and explicitly shared collective memories (when enabled). Treat all of layer I as non-canon recollection, never as confirmed canon. Layer J is the current recent transcript. Layer K contains keyword-matched world lorebook entries; use them as setting guidance without treating them as confirmed canon unless confirmed elsewhere. Layer L contains the player persona, prompt preset and author's note.",
+    ...(roleplayDirectives.length > 0 ? [roleplayDirectives.join("\n")] : []),
     JSON.stringify(promptPayload),
   ].join("\n\n");
 
@@ -1012,6 +1054,14 @@ export async function buildNarrativeContext(
       inheritedMemory: { items: inheritedMemoryItems },
       localAndSharedMemory: layerI,
       narrativeMemory: layerI,
+      lorebook: lorebook.map((entry) => ({
+        id: entry.id,
+        keys: [...entry.keys],
+        content: entry.content,
+        constant: entry.constant,
+        priority: entry.priority,
+      })),
+      roleplay,
       recentHistory,
     },
     budget: {

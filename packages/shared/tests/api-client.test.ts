@@ -268,6 +268,7 @@ describe("NarrativeApiClient conversation endpoints", () => {
     const conversation = {
       id: id(1),
       worldId: id(2),
+      continuityId: id(7),
       characterId: id(3),
       storyId: null,
       title: "Scene",
@@ -308,6 +309,8 @@ describe("NarrativeApiClient conversation endpoints", () => {
       id: id(6),
       conversationId: id(1),
       worldId: id(2),
+      originContinuityId: id(7),
+      scope: { type: "continuity" as const, worldId: id(2), continuityId: id(7) },
       messageId: id(5),
       summary: "Change the world",
       changes: [{ kind: "update_world_description" as const, description: "New description" }],

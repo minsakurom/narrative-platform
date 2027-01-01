@@ -1,6 +1,6 @@
 {
   "name": "@narrative/mobile",
-  "version": "0.1.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Narrative Platform mobile application (React Native + Expo).",
   "main": "index.ts",

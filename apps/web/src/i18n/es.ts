@@ -1,4 +1,5 @@
 import { continuityTranslations } from "./es-continuity";
+import { roleplayTranslations } from "./es-roleplay";
 
 /**
  * Complete Spanish phrase table for the Narrative Platform interface.
@@ -7,6 +8,7 @@ import { continuityTranslations } from "./es-continuity";
  */
 export const esTranslations: Readonly<Record<string, string>> = {
   ...continuityTranslations,
+  ...roleplayTranslations,
   Home: "Inicio",
   Studio: "Estudio",
   Observatory: "Observatorio",

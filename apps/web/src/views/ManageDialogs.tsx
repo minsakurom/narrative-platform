@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { parseCharacterCard } from "@narrative/contracts";
 import type {
   CharacterDto,
   LocationDto,
@@ -319,6 +320,12 @@ export function EditCharacterDialog({
       ? (character.metadata["portraitUrl"] as string)
       : "",
   );
+  const initialCard = parseCharacterCard(character.metadata);
+  const [scenario, setScenario] = useState(initialCard.scenario);
+  const [firstMessage, setFirstMessage] = useState(initialCard.firstMessage);
+  const [exampleDialogue, setExampleDialogue] = useState(initialCard.exampleDialogue);
+  const [creatorNotes, setCreatorNotes] = useState(initialCard.creatorNotes);
+  const [tags, setTags] = useState(initialCard.tags.join(", "));
 
   function listFromCsv(raw: string): readonly string[] {
     const seen = new Set<string>();
@@ -347,6 +354,28 @@ export function EditCharacterDialog({
       } else {
         delete nextMetadata["portraitUrl"];
       }
+      const card = parseCharacterCard({
+        scenario,
+        firstMessage,
+        exampleDialogue,
+        creatorNotes,
+        tags: listFromCsv(tags),
+      });
+      const cardFields: ReadonlyArray<readonly [string, string]> = [
+        ["scenario", card.scenario],
+        ["firstMessage", card.firstMessage],
+        ["exampleDialogue", card.exampleDialogue],
+        ["creatorNotes", card.creatorNotes],
+      ];
+      for (const [key, value] of cardFields) {
+        if (value.length > 0) nextMetadata[key] = value;
+        else delete nextMetadata[key];
+      }
+      delete nextMetadata["first_mes"];
+      delete nextMetadata["mes_example"];
+      delete nextMetadata["creator_notes"];
+      if (card.tags.length > 0) nextMetadata["tags"] = [...card.tags];
+      else delete nextMetadata["tags"];
       const updated = await app.client.updateCharacter(character.id, {
         name: trimmed,
         description: description.trim(),
@@ -467,6 +496,71 @@ export function EditCharacterDialog({
           maxLength={2000}
         />
       </label>
+      <fieldset className="character-card-fields">
+        <legend>{t("Character card")}</legend>
+        <p className="field__hint">
+          {t(
+            "Card fields are optional, stored in character metadata and injected into narrative prompts.",
+          )}
+        </p>
+        <label className="field">
+          <span className="field__label">{t("Tags (comma separated)")}</span>
+          <input
+            className="input"
+            name="tags"
+            value={tags}
+            onChange={(event) => setTags(event.target.value)}
+            autoComplete="off"
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Scenario")}</span>
+          <textarea
+            className="textarea"
+            name="scenario"
+            value={scenario}
+            onChange={(event) => setScenario(event.target.value)}
+            rows={2}
+            maxLength={4000}
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Greeting")}</span>
+          <textarea
+            className="textarea"
+            name="firstMessage"
+            value={firstMessage}
+            onChange={(event) => setFirstMessage(event.target.value)}
+            rows={3}
+            maxLength={8000}
+          />
+          <span className="field__hint">
+            {t("Optional opening message that can be inserted into a new or empty chat.")}
+          </span>
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Example dialogue")}</span>
+          <textarea
+            className="textarea"
+            name="exampleDialogue"
+            value={exampleDialogue}
+            onChange={(event) => setExampleDialogue(event.target.value)}
+            rows={3}
+            maxLength={12000}
+          />
+        </label>
+        <label className="field">
+          <span className="field__label">{t("Creator notes")}</span>
+          <textarea
+            className="textarea"
+            name="creatorNotes"
+            value={creatorNotes}
+            onChange={(event) => setCreatorNotes(event.target.value)}
+            rows={2}
+            maxLength={4000}
+          />
+        </label>
+      </fieldset>
     </FormDialog>
   );
 }

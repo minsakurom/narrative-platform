@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { parseCharacterCard } from "@narrative/contracts";
 import type { CharacterDto } from "@narrative/contracts";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
@@ -81,6 +82,7 @@ export function CharactersView({ section }: { readonly section: string }) {
     characters.state.status === "success" ? characters.state.data.items.length : 0;
   const focused =
     focusedId !== null ? (allCharacters.find((item) => item.id === focusedId) ?? null) : null;
+  const focusedCard = focused !== null ? parseCharacterCard(focused.metadata) : null;
 
   function openChat(character: CharacterDto): void {
     if (app.selectedWorldId !== character.worldId) {
@@ -114,10 +116,13 @@ export function CharactersView({ section }: { readonly section: string }) {
   const visible = allCharacters.filter((character) => {
     if (worldFilter !== "all" && character.worldId !== worldFilter) return false;
     if (normalized.length === 0) return true;
+    const card = parseCharacterCard(character.metadata);
     return (
       character.name.toLowerCase().includes(normalized) ||
       character.description.toLowerCase().includes(normalized) ||
       character.currentState.status.toLowerCase().includes(normalized) ||
+      card.scenario.toLowerCase().includes(normalized) ||
+      card.tags.some((tag) => tag.toLowerCase().includes(normalized)) ||
       (worldNames.get(character.worldId) ?? "").toLowerCase().includes(normalized)
     );
   });
@@ -144,6 +149,38 @@ export function CharactersView({ section }: { readonly section: string }) {
           <p className="muted">
             {focused.description.length > 0 ? focused.description : t("No description recorded.")}
           </p>
+          {focusedCard !== null &&
+          (focusedCard.scenario.length > 0 ||
+            focusedCard.firstMessage.length > 0 ||
+            focusedCard.tags.length > 0 ||
+            focusedCard.creatorNotes.length > 0) ? (
+            <div className="character-card__card-fields">
+              {focusedCard.tags.length > 0 ? (
+                <div className="badge-row">
+                  {focusedCard.tags.map((tag) => (
+                    <Badge key={tag} tone="bronze">
+                      {tag}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+              {focusedCard.scenario.length > 0 ? (
+                <p className="subtle">
+                  <strong>{t("Scenario")}:</strong> {focusedCard.scenario}
+                </p>
+              ) : null}
+              {focusedCard.firstMessage.length > 0 ? (
+                <p className="subtle">
+                  <strong>{t("Greeting")}:</strong> {focusedCard.firstMessage}
+                </p>
+              ) : null}
+              {focusedCard.creatorNotes.length > 0 ? (
+                <p className="subtle">
+                  <strong>{t("Creator notes")}:</strong> {focusedCard.creatorNotes}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <dl className="detail-list">
             <DetailRow label="World">
               {worldNames.get(focused.worldId) ?? t("Unknown world")}
@@ -318,6 +355,7 @@ export function CharactersView({ section }: { readonly section: string }) {
                   {visible.map((character) => {
                     const worldName = worldNames.get(character.worldId) ?? t("Unknown world");
                     const selected = focused?.id === character.id;
+                    const card = parseCharacterCard(character.metadata);
                     return (
                       <article
                         key={character.id}
@@ -340,6 +378,20 @@ export function CharactersView({ section }: { readonly section: string }) {
                             ? character.description
                             : t("No description recorded.")}
                         </p>
+                        {card.scenario.length > 0 ? (
+                          <p className="character-card__scenario subtle">
+                            <strong>{t("Scenario")}:</strong> {card.scenario}
+                          </p>
+                        ) : null}
+                        {card.tags.length > 0 ? (
+                          <div className="badge-row character-card__tags">
+                            {card.tags.map((tag) => (
+                              <Badge key={tag} tone="bronze">
+                                {tag}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : null}
                         <p className="character-card__context subtle">
                           {characterContextLine(character)}
                         </p>

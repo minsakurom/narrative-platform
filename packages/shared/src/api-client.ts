@@ -20,6 +20,7 @@ import {
   conversationContextRoute,
   conversationGenerationsRoute,
   conversationListResponseSchema,
+  conversationMessageRoute,
   conversationMessagesRoute,
   conversationProposalsRoute,
   conversationReplyRoute,
@@ -91,6 +92,7 @@ import {
   updateConversationRequestSchema,
   updateLocationRequestSchema,
   updateMemorySharingRequestSchema,
+  updateMessageRequestSchema,
   updateRelationshipRequestSchema,
   updateSessionRequestSchema,
   updateStoryRequestSchema,
@@ -174,6 +176,7 @@ import {
   type UpdateCharacterRequest,
   type UpdateConversationRequest,
   type UpdateLocationRequest,
+  type UpdateMessageRequest,
   type UpdateRelationshipRequest,
   type UpdateSessionRequest,
   type UpdateStoryRequest,
@@ -1294,6 +1297,31 @@ export class NarrativeApiClient {
       ...options,
       method: "POST",
       body,
+    });
+  }
+
+  updateConversationMessage(
+    conversationId: string,
+    messageId: string,
+    input: UpdateMessageRequest,
+    options: RequestOptions = {},
+  ): Promise<MessageDto> {
+    const body = updateMessageRequestSchema.parse(input);
+    return this.request(conversationMessageRoute(conversationId, messageId), messageSchema, {
+      ...options,
+      method: "PATCH",
+      body,
+    });
+  }
+
+  deleteConversationMessage(
+    conversationId: string,
+    messageId: string,
+    options: RequestOptions = {},
+  ): Promise<MessageDto> {
+    return this.request(conversationMessageRoute(conversationId, messageId), messageSchema, {
+      ...options,
+      method: "DELETE",
     });
   }
 

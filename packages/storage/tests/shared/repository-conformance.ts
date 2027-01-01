@@ -863,5 +863,74 @@ export function defineRepositoryConformanceSuite(
       const storageClock = createFixedClock(T1);
       expect(storageClock.now()).toBe(T1);
     });
+
+    it("updates and removes messages while bumping the conversation version", async () => {
+      const repos = storage.repositories;
+      const universe = await repos.universes.create({ name: "Messages universe" });
+      if (!universe.ok) throw universe.error;
+      const world = await repos.worlds.create({
+        universeId: universe.value.id,
+        name: "Messages world",
+      });
+      if (!world.ok) throw world.error;
+      const character = await repos.characters.create({
+        worldId: world.value.id,
+        name: "Mara",
+      });
+      if (!character.ok) throw character.error;
+      const conversation = await repos.conversations.create({
+        worldId: world.value.id,
+        characterId: character.value.id,
+        title: "Variant thread",
+      });
+      if (!conversation.ok) throw conversation.error;
+
+      const first = await repos.messages.append({
+        conversationId: conversation.value.id,
+        role: "user",
+        content: "First line",
+      });
+      if (!first.ok) throw first.error;
+      const second = await repos.messages.append({
+        conversationId: conversation.value.id,
+        role: "assistant",
+        authorName: "Mara",
+        content: "Second line",
+      });
+      if (!second.ok) throw second.error;
+
+      const beforeEdit = await repos.conversations.getById(conversation.value.id);
+      if (!beforeEdit.ok) throw beforeEdit.error;
+      const edited = await repos.messages.update(first.value.id, {
+        content: "First revised line",
+        metadata: { swipes: ["First line", "First revised line"], swipeIndex: 1 },
+      });
+      if (!edited.ok) throw edited.error;
+      expect(edited.value.content).toBe("First revised line");
+      expect(edited.value.sequence).toBe(first.value.sequence);
+      expect(edited.value.metadata).toEqual({
+        swipes: ["First line", "First revised line"],
+        swipeIndex: 1,
+      });
+      const afterEdit = await repos.conversations.getById(conversation.value.id);
+      if (!afterEdit.ok) throw afterEdit.error;
+      expect(afterEdit.value.version).toBe(beforeEdit.value.version + 1);
+
+      const removed = await repos.messages.remove(second.value.id);
+      if (!removed.ok) throw removed.error;
+      expect(removed.value.id).toBe(second.value.id);
+      expect((await repos.messages.getById(second.value.id)).ok).toBe(false);
+      const afterRemove = await repos.conversations.getById(conversation.value.id);
+      if (!afterRemove.ok) throw afterRemove.error;
+      expect(afterRemove.value.version).toBe(afterEdit.value.version + 1);
+
+      const listed = await repos.messages.list({
+        conversationId: conversation.value.id,
+        order: "asc",
+      });
+      if (!listed.ok) throw listed.error;
+      expect(listed.value.items.map((message) => message.id)).toEqual([first.value.id]);
+      expect((await repos.messages.remove(second.value.id)).ok).toBe(false);
+    });
   });
 }

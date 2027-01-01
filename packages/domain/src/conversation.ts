@@ -85,6 +85,11 @@ export interface CreateMessageInput {
   readonly metadata?: JsonObject;
 }
 
+export interface UpdateMessageInput {
+  readonly content?: string;
+  readonly metadata?: JsonObject;
+}
+
 export type CanonChange =
   | {
       readonly kind: "update_world_description";
@@ -407,6 +412,21 @@ export function createMessage(
     content: normalizeMessageContent(input.content),
     metadata: normalizeJsonObject(input.metadata, "metadata"),
     createdAt: readClock(clock),
+  };
+}
+
+export function updateMessage(message: Message, update: UpdateMessageInput): Message {
+  const hasContent = update.content !== undefined;
+  const hasMetadata = update.metadata !== undefined;
+  if (!hasContent && !hasMetadata) {
+    throw validationError("At least one of content or metadata must be provided", {
+      field: "update",
+    });
+  }
+  return {
+    ...message,
+    content: hasContent ? normalizeMessageContent(update.content) : message.content,
+    metadata: hasMetadata ? normalizeJsonObject(update.metadata, "metadata") : message.metadata,
   };
 }
 
