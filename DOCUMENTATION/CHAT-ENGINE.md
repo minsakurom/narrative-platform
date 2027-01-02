@@ -102,6 +102,20 @@ completed | cancelled | failed | interrupted`) storing `providerId`, `providerNa
   `localStorage` (`narrative.chat-theme.v1`) and applied exclusively to the chat workspace via
   `data-chat-theme`.
 
+## Visual Refresh (v3.1.0 — Roleplay Stage)
+
+- **Chat-first roleplay stage**: the conversation panel now opens with a character banner, circular
+  portraits in messages and the conversation list, prose-style message bubbles with distinct reader
+  and character alignment, and a rounded composer card with pill-shaped quick replies.
+- **Sticky workbench**: the roleplay workbench uses pill tabs and elevated cards for character cards,
+  World Info entries, prompt settings and quick replies while staying sticky beside the thread on
+  wide viewports.
+- **Catalog and home polish**: character cards gain richer elevation and hover feedback, and the
+  home screen surfaces Characters and Conversations as primary roleplay entry points.
+- **Original implementation**: layout and styling draw UX inspiration from SillyTavern but are
+  implemented with Narrative Platform's own tokens, components and CSS. Alternate palettes, chat
+  themes, reduced motion, responsive breakpoints and all existing routes remain intact.
+
 ## Known Limitations
 
 - In-flight stream cancellation signals through `ActiveGenerationRegistry` are process-local (single

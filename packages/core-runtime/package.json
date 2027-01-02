@@ -1,6 +1,6 @@
 {
   "name": "@narrative/core-runtime",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "description": "Core Narrative Platform runtime: execution contexts, command validation, pipelines, lifecycle tracking, execution limits and service coordination.",

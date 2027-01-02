@@ -30,6 +30,7 @@ import { Dialog } from "../components/Dialog";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { FormDialog, type FormSubmitResult } from "../components/FormDialog";
+import { Icon } from "../components/Icon";
 import { IconButton } from "../components/IconButton";
 import { LoadingState } from "../components/LoadingState";
 import { useToast } from "../components/Toast";
@@ -204,149 +205,155 @@ function MessageBubble({
       data-incomplete={incomplete ? "true" : undefined}
       data-testid="conversation-message"
     >
-      <header className="chat-message__meta">
-        {message.role === "assistant" ? (
+      {message.role === "assistant" ? (
+        <div className="chat-message__avatar">
           <CharacterPortrait character={character} size="sm" />
-        ) : null}
-        <span className="chat-message__author">{message.authorName}</span>
-        {incomplete ? (
-          <Badge tone="terracotta">
-            {genStatus === "cancelled" ? t("Cancelled partial") : t("Incomplete reply")}
-          </Badge>
-        ) : null}
-        <span className="mono subtle">{t("seq {sequence}", { sequence: message.sequence })}</span>
-        <time className="subtle" dateTime={message.createdAt}>
-          {formatTimestamp(message.createdAt)}
-        </time>
-      </header>
-      {editing !== null ? (
-        <div className="chat-message__editor">
-          <textarea
-            className="textarea"
-            aria-label={editing === "append" ? t("New message variant") : t("Edit message content")}
-            value={editText}
-            onChange={(event) => setEditText(event.target.value)}
-            rows={4}
-            maxLength={16_000}
-            disabled={busy}
-          />
-          <div className="chat-message__actions">
-            <Button
-              variant="primary"
-              size="sm"
-              loading={busy}
-              disabled={editText.trim().length === 0}
-              onClick={() => void saveEdit()}
-            >
-              {editing === "append" ? t("Save variant") : t("Save message")}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => {
-                setEditing(null);
-                setEditText(message.content);
-              }}
-            >
-              {t("Cancel")}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <p className="chat-message__content">{message.content}</p>
-      )}
-      {swipeState.swipes.length > 1 ? (
-        <div className="chat-message__swipes" data-testid="message-variants">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={t("Previous variant")}
-            disabled={busy || swipeState.index <= 0}
-            onClick={() => void swipe(-1)}
-          >
-            ‹
-          </Button>
-          <span className="mono subtle">
-            {t("Variant {current}/{total}", {
-              current: swipeState.index + 1,
-              total: swipeState.swipes.length,
-            })}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={t("Next variant")}
-            disabled={busy || swipeState.index >= swipeState.swipes.length - 1}
-            onClick={() => void swipe(1)}
-          >
-            ›
-          </Button>
         </div>
       ) : null}
-      <footer className="chat-message__actions">
-        <Button variant="ghost" size="sm" icon="copy" onClick={() => void copyMessage()}>
-          {t("Copy")}
-        </Button>
-        {canEdit && editing === null ? (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="edit"
+      <div className="chat-message__body">
+        <header className="chat-message__meta">
+          <span className="chat-message__author">{message.authorName}</span>
+          {incomplete ? (
+            <Badge tone="terracotta">
+              {genStatus === "cancelled" ? t("Cancelled partial") : t("Incomplete reply")}
+            </Badge>
+          ) : null}
+          <span className="mono subtle">{t("seq {sequence}", { sequence: message.sequence })}</span>
+          <time className="subtle" dateTime={message.createdAt}>
+            {formatTimestamp(message.createdAt)}
+          </time>
+        </header>
+        {editing !== null ? (
+          <div className="chat-message__editor">
+            <textarea
+              className="textarea"
+              aria-label={
+                editing === "append" ? t("New message variant") : t("Edit message content")
+              }
+              value={editText}
+              onChange={(event) => setEditText(event.target.value)}
+              rows={4}
+              maxLength={16_000}
               disabled={busy}
-              onClick={() => {
-                setEditText(message.content);
-                setEditing("replace");
-              }}
-            >
-              {t("Edit message")}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="plus"
-              disabled={busy}
-              onClick={() => {
-                setEditText(message.content);
-                setEditing("append");
-              }}
-            >
-              {t("New variant")}
-            </Button>
-            {confirmDelete ? (
-              <>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  loading={busy}
-                  onClick={() => void removeMessage()}
-                >
-                  {t("Confirm delete message")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => setConfirmDelete(false)}
-                >
-                  {t("Keep message")}
-                </Button>
-              </>
-            ) : (
+            />
+            <div className="chat-message__actions">
+              <Button
+                variant="primary"
+                size="sm"
+                loading={busy}
+                disabled={editText.trim().length === 0}
+                onClick={() => void saveEdit()}
+              >
+                {editing === "append" ? t("Save variant") : t("Save message")}
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                icon="close"
                 disabled={busy}
-                onClick={() => setConfirmDelete(true)}
+                onClick={() => {
+                  setEditing(null);
+                  setEditText(message.content);
+                }}
               >
-                {t("Delete message")}
+                {t("Cancel")}
               </Button>
-            )}
-          </>
+            </div>
+          </div>
+        ) : (
+          <p className="chat-message__content">{message.content}</p>
+        )}
+        {swipeState.swipes.length > 1 ? (
+          <div className="chat-message__swipes" data-testid="message-variants">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t("Previous variant")}
+              disabled={busy || swipeState.index <= 0}
+              onClick={() => void swipe(-1)}
+            >
+              ‹
+            </Button>
+            <span className="mono subtle">
+              {t("Variant {current}/{total}", {
+                current: swipeState.index + 1,
+                total: swipeState.swipes.length,
+              })}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={t("Next variant")}
+              disabled={busy || swipeState.index >= swipeState.swipes.length - 1}
+              onClick={() => void swipe(1)}
+            >
+              ›
+            </Button>
+          </div>
         ) : null}
-      </footer>
+        <footer className="chat-message__actions">
+          <Button variant="ghost" size="sm" icon="copy" onClick={() => void copyMessage()}>
+            {t("Copy")}
+          </Button>
+          {canEdit && editing === null ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="edit"
+                disabled={busy}
+                onClick={() => {
+                  setEditText(message.content);
+                  setEditing("replace");
+                }}
+              >
+                {t("Edit message")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="plus"
+                disabled={busy}
+                onClick={() => {
+                  setEditText(message.content);
+                  setEditing("append");
+                }}
+              >
+                {t("New variant")}
+              </Button>
+              {confirmDelete ? (
+                <>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    loading={busy}
+                    onClick={() => void removeMessage()}
+                  >
+                    {t("Confirm delete message")}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    {t("Keep message")}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="close"
+                  disabled={busy}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  {t("Delete message")}
+                </Button>
+              )}
+            </>
+          ) : null}
+        </footer>
+      </div>
     </article>
   );
 }
@@ -1244,20 +1251,24 @@ function ConversationThread({
               data-role="assistant"
               data-testid="conversation-streaming-message"
             >
-              <header className="chat-message__meta">
+              <div className="chat-message__avatar">
                 <CharacterPortrait character={character} size="sm" />
-                <span className="chat-message__author">{character.name}</span>
-                <Badge tone="bronze" dot>
-                  {streaming.transport === "non_stream"
-                    ? t("Waiting for reply")
-                    : t("Streaming reply")}
-                </Badge>
-              </header>
-              <p className="chat-message__content">
-                {streaming.content.length > 0
-                  ? streaming.content
-                  : t("Contacting active AI provider…")}
-              </p>
+              </div>
+              <div className="chat-message__body">
+                <header className="chat-message__meta">
+                  <span className="chat-message__author">{character.name}</span>
+                  <Badge tone="bronze" dot>
+                    {streaming.transport === "non_stream"
+                      ? t("Waiting for reply")
+                      : t("Streaming reply")}
+                  </Badge>
+                </header>
+                <p className="chat-message__content">
+                  {streaming.content.length > 0
+                    ? streaming.content
+                    : t("Contacting active AI provider…")}
+                </p>
+              </div>
             </article>
           ) : null}
         </div>
@@ -2178,7 +2189,7 @@ export function ConversationsSection({
   })();
 
   return (
-    <div className="page" data-testid="studio-conversations">
+    <div className="page chat-page" data-testid="studio-conversations">
       <PageHeader
         eyebrow={t("Studio · Roleplay")}
         title={t("Conversations")}
@@ -2241,6 +2252,17 @@ export function ConversationsSection({
       {characters.length > 0 ? (
         <div className="chat-shell">
           <aside className="chat-sidebar" aria-label={t("Conversation list")}>
+            <div className="chat-sidebar__head">
+              <div>
+                <p className="eyebrow">{t("Conversation list")}</p>
+                <p className="chat-sidebar__count mono">
+                  {allConversations.length} / {characters.length}
+                </p>
+              </div>
+              <span className="chat-sidebar__mark" aria-hidden="true">
+                <Icon name="conversation" size={18} />
+              </span>
+            </div>
             <div className="chat-sidebar__filters">
               <label className="field">
                 <span className="field__label">{t("Search conversations")}</span>
@@ -2345,6 +2367,10 @@ export function ConversationsSection({
                         </div>
                         <ul className="chat-conversation-list">
                           {group.conversations.map((conversation) => {
+                            const conversationCharacter =
+                              characters.find(
+                                (character) => character.id === conversation.characterId,
+                              ) ?? null;
                             const characterName =
                               characterNames.get(conversation.characterId) ??
                               t("Unknown character");
@@ -2372,17 +2398,25 @@ export function ConversationsSection({
                                     setSelectedConversationId(conversation.id);
                                   }}
                                 >
-                                  <span className="chat-conversation__title editorial">
-                                    {conversation.title}
-                                  </span>
-                                  <span className="chat-conversation__meta">
-                                    {characterName} · {storyName}
-                                    {isArchived ? ` · ${t("archived")}` : ""}
-                                  </span>
-                                  <span className="chat-conversation__meta subtle">
-                                    {t("Modified {time}", {
-                                      time: formatTimestamp(conversation.modifiedAt),
-                                    })}
+                                  {conversationCharacter !== null ? (
+                                    <CharacterPortrait
+                                      character={conversationCharacter}
+                                      size="sm"
+                                    />
+                                  ) : null}
+                                  <span className="chat-conversation__text">
+                                    <span className="chat-conversation__title editorial">
+                                      {conversation.title}
+                                    </span>
+                                    <span className="chat-conversation__meta">
+                                      {characterName} · {storyName}
+                                      {isArchived ? ` · ${t("archived")}` : ""}
+                                    </span>
+                                    <span className="chat-conversation__meta subtle">
+                                      {t("Modified {time}", {
+                                        time: formatTimestamp(conversation.modifiedAt),
+                                      })}
+                                    </span>
                                   </span>
                                 </button>
                                 <span className="chat-conversation__actions">

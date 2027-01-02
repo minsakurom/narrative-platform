@@ -6,6 +6,7 @@ import { Button } from "../components/Button";
 import { CharacterPortrait } from "../components/CharacterPortrait";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
+import { Icon } from "../components/Icon";
 import { LoadingState } from "../components/LoadingState";
 import { ActivityPanel, InspectorPanel } from "../components/Panels";
 import { SearchField } from "../components/SearchField";
@@ -270,14 +271,20 @@ export function CharactersView({ section }: { readonly section: string }) {
               "Browse the cast as a visual library. Each card carries portrait, name, summary, state, world and narrative context; open chat directly without going through forms.",
             )}
             actions={
-              <Button
-                variant="primary"
-                icon="plus"
-                disabled={app.selectedWorld === null}
-                onClick={() => setNewOpen(true)}
-              >
-                {t("New character")}
-              </Button>
+              <>
+                <a className="btn" data-variant="secondary" href="#/characters/conversations">
+                  <Icon name="conversation" size={16} />
+                  <span className="btn__label">{t("Conversations")}</span>
+                </a>
+                <Button
+                  variant="primary"
+                  icon="plus"
+                  disabled={app.selectedWorld === null}
+                  onClick={() => setNewOpen(true)}
+                >
+                  {t("New character")}
+                </Button>
+              </>
             }
           />
 

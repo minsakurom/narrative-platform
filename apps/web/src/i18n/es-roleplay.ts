@@ -5,6 +5,10 @@
  */
 export const roleplayTranslations: Readonly<Record<string, string>> = {
   "Add lorebook entry": "Añadir entrada de libro de mundo",
+  "Character cards": "Tarjetas de personaje",
+  "Open Conversations": "Abrir conversaciones",
+  Conversations: "Conversaciones",
+  "Roleplay quick access": "Acceso rápido al rol",
   "Add quick reply": "Añadir respuesta rápida",
   "Always include": "Incluir siempre",
   "Author's note": "Nota del autor",

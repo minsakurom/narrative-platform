@@ -122,15 +122,19 @@ export function HomeView() {
               )}
             </p>
             <div className="home-hero__actions">
-              <a className="btn" data-variant="primary" href="#/studio/worlds">
-                <Icon name="studio" size={16} />
-                <span className="btn__label">{t("Open Studio")}</span>
-              </a>
-              <a className="btn" data-variant="secondary" href="#/characters/catalog">
+              <a className="btn" data-variant="primary" href="#/characters/catalog">
                 <Icon name="character" size={16} />
                 <span className="btn__label">{t("Open Characters")}</span>
               </a>
-              <a className="btn" data-variant="secondary" href="#/observatory/relationships">
+              <a className="btn" data-variant="secondary" href="#/studio/conversations">
+                <Icon name="conversation" size={16} />
+                <span className="btn__label">{t("Open Conversations")}</span>
+              </a>
+              <a className="btn" data-variant="secondary" href="#/studio/worlds">
+                <Icon name="studio" size={16} />
+                <span className="btn__label">{t("Open Studio")}</span>
+              </a>
+              <a className="btn" data-variant="ghost" href="#/observatory/relationships">
                 <Icon name="observatory" size={16} />
                 <span className="btn__label">{t("Open Observatory")}</span>
               </a>
@@ -180,13 +184,28 @@ export function HomeView() {
               </div>
             </dl>
           </div>
-          <div className="home-hero__mark" aria-hidden="true">
-            <span className="home-hero__numeral">01</span>
+          <div className="home-hero__mark">
+            <div className="home-hero__mark-head" aria-hidden="true">
+              <span className="home-hero__numeral">01</span>
+              <span className="home-hero__mark-icon">
+                <Icon name="conversation" size={18} />
+              </span>
+            </div>
             <p className="home-hero__motto editorial">
               {t("Worlds persist.")}
               <br />
               {t("Perspectives change.")}
             </p>
+            <nav className="home-hero__quick" aria-label={t("Roleplay quick access")}>
+              <a href="#/characters/catalog">
+                <Icon name="character" size={15} />
+                <span>{t("Character cards")}</span>
+              </a>
+              <a href="#/studio/conversations">
+                <Icon name="conversation" size={15} />
+                <span>{t("Conversations")}</span>
+              </a>
+            </nav>
           </div>
         </section>
 

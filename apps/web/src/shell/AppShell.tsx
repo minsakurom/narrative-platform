@@ -155,6 +155,9 @@ export function AppShell() {
           {densityEnvironment !== null ? (
             <label className="world-select">
               <span className="world-select__label">{t("World")}</span>
+              <span className="world-select__icon" aria-hidden="true">
+                <Icon name="world" size={14} />
+              </span>
               <select
                 className="world-select__control"
                 aria-label={t("Workspace world")}
